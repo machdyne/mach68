@@ -1,0 +1,15 @@
+# mach68 -- EmuTOS (192 KB) in the ST model with tests/st/README.TXT on a disk in drive A:
+# the desktop is up by frame 990 (60 Hz: 16.5 s), the mouse goes to the disk icon and
+# double-clicks it, and the drive's window shows the file.
+990 expect 400 200 00ff00
+990 shot build/emutos-desktop.ppm
+1000 mouse -128 -75 0
+1010 mouse 0 0 1
+1013 mouse 0 0 0
+1016 mouse 0 0 1
+1019 mouse 0 0 0
+# the window's inside is white, the file's icon and name are drawn in black
+1250 expect 400 200 ffffff
+1250 expect 94 150 000000
+1250 expect 56 208 000000
+1250 shot build/emutos-window.ppm

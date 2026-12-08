@@ -1,0 +1,298 @@
+# Status
+
+The round-by-round record while mach68 is being built (mach65 kept
+one until its release). Plan: the proposal, rev 2 (2026-12-06), in the
+Machdyne project.
+
+## Where it stands
+
+| Phase | | State |
+|---|---|---|
+| 0 | repository, documents, vector fetch, harness, `make check` | **done** |
+| 1 | the 68000 | **model done**. **Gateware done in simulation**: microcoded; all 317,500 single-step tests pass, and it runs the test ROM and EmuTOS in lockstep with the model; 37% of a 25F, 34.6 MHz of the 32 needed. Still to come: the E clock in the processor and bus arbitration (BR/BG, for the Amiga) |
+| 2 | the ST in simulation | **done**: the whole ST in gateware (`rtl/st`) boots EmuTOS to its desktop in Verilator, in colour and monochrome, the same as the model at every instruction and every frame; 71% of the 25F at 35-36 MHz. The PSG's sound, ACSI and the DMA's real bus cycles remain |
+| 3 | the shell and the ST on both boards | **Lakritz done in simulation, not run on a board**: RAM and ROM in SDRAM; the display at the ST's clock; the I/O processor's firmware loads EmuTOS from a card and serves the floppy, and EmuTOS reaches its desktop from power-on in Verilator ([board.md](board.md)); the bitstream fits the 25F (92%) and meets 32 MHz (see round 7). **Mozart ML2 (DDR3) done in simulation** (round 8): the memory in DDR3 through Zeitlos's PHY at exactly twice the ST's clock, in lockstep with the model, and EmuTOS's desktop from power-on; its design places and routes on the 45F (77%) and meets its clocks, but this nextpnr crashes writing it (a newer one is needed). Still to come: running either on a board, keyboard and mouse checked in simulation, a menu |
+| 4 onward | | not started |
+
+## Round 8 (2026-12-08): the ST's memory in DDR3, for the Mozart ML2
+
+- **The problem** ([board.md](board.md#on-the-mozart-ml2-memory-in-ddr3)):
+  the 68000's word is due 343 ns after the period begins; Zeitlos's PHY
+  answers 15 of its cycles after a READ, one after ACTIVATE, wherever the
+  board puts the data (training only finds it in that window); at its own
+  48 MHz that is too late. Masked writes never worked on it, so a write is
+  read, merged, written back whole.
+- **Decision (the user, 2026-12-08)**: the PHY's side at exactly twice the
+  ST's clock (64.17 MHz, the DRAM at 128.34, above DLL-off's 125 MHz),
+  from one VCO with the ST's and DVI's clocks: the word is back 39 ns or
+  more before it is taken, cycle-exact.
+- **`rtl/st/st_ddr3.v`** (new): the engine (a period of 32 cycles: the
+  68000's read or read-merge-write first, the video reading two blocks
+  ahead, the host's port, refreshes) and the slow way to Zeitlos's
+  controller for the I/O processor while the ST is held; it takes the PHY
+  over when the ST is to run. Its count of periods starts from a reading
+  of the ST's own count taken until it agrees, so it works at any phase
+  between the two clocks. **`rtl/st/st_sysd.v`** (new): the ST with it.
+  **`st.v`**: the access's address and data registered as its bus event
+  starts (`md_*`), the word read going straight to the 68000, the
+  video's next fetch (`v_next`) and whether this one happens (`v_fetch`).
+  **`ddr3_m65.v`**: the engine's WRITE, the clock rate passed on.
+- **Checked**: `make check-st-vld` (the lockstep bench on DDR3, with
+  mach65's stand-in for the PHY and the DRAM, its rules for 15.6 ns
+  cycles): the test ROM, 9,049,645 steps, and at the other phase of the
+  DDR3 clock; `make check-emutos-vld`: EmuTOS to drive A's window,
+  26,663,536 steps: the same as the model throughout, no rule of the part
+  broken, at most four refreshes owed, the engine never late.
+  `make check-board-ddr3` (new): the Mozart's system from power-on, the
+  firmware training the PHY and loading the ROM the slow way, EmuTOS from
+  the card to its desktop, every pixel checked, 8 floppy sectors in 24.4
+  ms (23.4 on SDRAM). Found on the way: the video's reads starved when the
+  68000 used their bank (now they wait for it to close instead); the
+  refreshes fell behind in EmuTOS's long MOVEM writes (nine owed: now a
+  refresh goes in any period, and a write of the period after it); the
+  merges of a word into a block were too slow for 64 MHz (now a mask and
+  the data, worked out a cycle ahead); a host READ in a period whose video
+  READ went early was never queued, so the first floppy sector hung the
+  machine (only the board bench drives the real host port: the lockstep
+  bench now can too, `ST_HOSTTEST`); the training holds refreshes back on
+  purpose, so the benches count them from the machine's start, and the
+  engine gives seven at once when it takes the PHY over.
+- **The Mozart's system**: `boards/st/top_ml2.v`, `st_clk_ml2.v` (the
+  clocks, Zeitlos's PHY start-up on the ST's clock), `st_board.v` with
+  `MEM_DDR3`; the I/O processor's slow way (4000_0000 memory, 6000_0000
+  registers, as mach65's); the firmware trains the PHY with mach65's
+  `mem_ddr3.c` and loads the ROM the slow way. Zeitlos's USB controller
+  fits here (hubs, full speed).
+- **`make bit-st-ml2`**: 33,872 of 43,848 logic cells (77%), 8,103
+  flip-flops, 41 of 108 block RAMs, 6 DSPs, 2 PLLs; after routing the ST's
+  clock 34.1 MHz (32.09 needed), the DDR3 side's 82.5 (64.18), DVI's bit
+  clock passing. Then nextpnr 0.6 crashes writing the result; it does the
+  same with Zeitlos's own DDR3 subsystem and clocks alone, so a newer
+  nextpnr is needed (`NEXTPNR=...`). No bitstream here.
+
+## Round 7 (2026-12-07): the ST as a system; a bitstream for the Lakritz
+
+- **The display** (`rtl/st/st_disp.v`, [board.md](board.md#the-display)):
+  the ST's picture for DVI at the ST's own clock, a line late through a
+  buffer of two lines; 626, 526 or 501 display lines a frame, as the ST
+  makes them; the shell's text over it; running on by itself while the ST
+  is held. Checked against the ST's picture at every display frame in the
+  lockstep bench: the test ROM, EmuTOS in colour and in monochrome, no
+  difference and no timing fault (the frames around a change from 50 to
+  60 Hz or to monochrome not counted).
+- **The ST as a system** (`boards/st/st_board.v`): the ST with its memory
+  and display, the I/O processor (`shell/rtl/sh_iop68.v`: mach65's, with
+  the ST's registers: the host port, the floppy's requests, the drives,
+  the keyboard line with its pace), the text, USB, DVI. On a floppy
+  request the 68000's bus cycle waits until the host is done
+  (`st_sys`'s `HOST_WAIT`; the lockstep bench keeps the host instant).
+- **The firmware** (`shell/fw/st_main.c`): the ROM from
+  `\SYS\MACH68\ST\TOS.IMG` into the SDRAM, the drives from `A.ST` and
+  `B.ST`, `MONO`; the floppy's sectors between the card and the ST's RAM
+  (folded as the MMU folds); the keyboard processor's protocol (the
+  model's `st_ikbd.c`, compiled in, ticked each millisecond); USB keys to
+  scan codes and the mouse to its packets. mach65's `usb.c` learnt boot
+  mice; `fat.c` a file's sector for in-place writes. The model's IKBD
+  reset delay is now written in its clock rate (the same 300,000 clocks
+  at the ST's).
+- **From power-on in Verilator** (`make check-board`,
+  `sim/st_board_tb.cpp`, a model of an SD card): the machine starts after
+  475 ms; EmuTOS's desktop is up at frame 990 as in the model; 8 floppy
+  sectors, 2.9 ms each; no SDRAM or card error. It found the I/O
+  processor taking the ST's keyboard bytes a CLK early (missed: EmuTOS
+  waited out its IKBD timeouts).
+- **The lockstep runs** (with the display check): test ROM 9,049,645
+  steps, EmuTOS 26,663,536, monochrome 17,348,804: as before.
+- **The Lakritz** (`boards/st/top.v`, `make bit-st-lakritz`): the first
+  build did not place (112% of the 25F's logic cells). Zeitlos's USB
+  controller (about 4,000 LUT4) gave way to two of nand2mario's small HID
+  hosts on the 25F (`shell/rtl/sh_hid2.v`: a low-speed keyboard, mouse or
+  pad a port, no hubs), and the I/O processor became RV32I (no multiply,
+  divide or compressed instructions; `shell/fw/rt_rv32i.c`). Now: 22,554
+  of 24,288 logic cells (92%), 4,776 flip-flops, 42 of 56 block RAMs, 4
+  DSPs, both PLLs; 34.7 MHz for the 32.09 needed after routing (seed 1;
+  an earlier build of nearly the same design gave 37.3). The bitstream
+  builds; it has not been on a board.
+
+## Round 6 (2026-12-07): the ST's memory in SDRAM
+
+- **A fixed schedule** ([st.md](st.md#the-memory-in-sdram)): every RAM and
+  ROM access of the 68000 lands at an edge to t = 1 mod 4 and every video
+  fetch at one to t = 0 mod 4, so the SDRAM (at the ST's 32 MHz, CAS
+  latency 2, single words) works in periods of 16 CLKs: the CPU's access,
+  the video's, then a refresh or the host's. The 68000's word arrives four
+  CLKs before it takes it; the video's, three before. No wait state is
+  added anywhere and the machine's timing is unchanged.
+- **`rtl/st/st_mem.v`** (new): the controller; **`rtl/st/st_sys.v`**
+  (new): the ST with it, the host's port into the SDRAM, and the start
+  that puts the ST's periods in step with the controller's. **`st.v`**:
+  request and response for memory instead of combinational reads; the
+  video's address worked out ten CLKs before its fetch.
+- **The bench** (`sim/st_vl.cpp`) now runs `st_sys` against
+  `sim/sdram_model.h` (mach65's, its clock changed): the ROM loaded
+  through the host port, and checked at the end, the part's minimum
+  times, the refresh, and that the two schedules stayed in step.
+  The bench's RAM and ROM as arrays (st_sim.v) are gone. Results, all as in
+  round 5 and with no SDRAM error: the test ROM (9,049,645 steps),
+  EmuTOS to drive A's window (26,663,536), EmuTOS in monochrome
+  (17,348,804); refreshes at most 7.57 us apart.
+- **Found on the way**: the first ROM read-back came out wrong because the
+  bench saw the last request's done flag (a bench error); the first run's
+  periods were six CLKs out of step (the start's `K0` is now 10); the
+  first frame differed because the SDRAM model fills RAM with a pattern
+  and the model with zeros (the bench now clears it).
+- **Size and speed**: 14,859 LUT4, 18,185 cells (74% of the 25F),
+  35.5 MHz (seed 1) with the controller; +781 LUT4.
+- **Not done yet**: a sector of the floppy moved by the host on a board
+  takes about 270 us through the host port, where the model's DMA does it
+  at once; the FDC will wait for the host then (a ready line), which
+  changes the timing against the model only while a sector moves.
+
+## Round 5 (2026-12-07): the ST's chips in gateware; EmuTOS on the whole machine
+
+- **The model's rules for one clock** made the gateware's ([st.md](st.md#how-the-chips-meet-in-a-clock)):
+  what one chip sees of another is as the clock before left it (the
+  ACIAs' and the floppy controller's interrupts at the MFP, the display's
+  end at timer B, the keyboard line a clock each way, the Shifter's
+  palette, resolution and memory configuration); the 68000 decides
+  between instructions by the interrupt level as its last bus event
+  starts (which settles round 3's open point). The video is fetched a word
+  every 4 clocks and shown in the palette of its clock, so colours
+  changed along a line now show where they were changed (an estimate
+  the model listed). EmuTOS and the test ROM run as before.
+- **The chips in gateware** (`rtl/st/`): `st.v` (the 68000, GLUE, MMU,
+  video and Shifter, PSG registers), `st_mfp.v`, `st_acia.v` (two),
+  `st_fdc.v` (DMA chip and WD1772). RAM, ROM, the keyboard processor's
+  end of its line and the disk images are ports for the host.
+- **The whole ST in Verilator, in lockstep with the model**
+  (`sim/st_vl.cpp`, `make check-st-vl`, `make check-emutos-vl`): the
+  test ROM (9 million steps), EmuTOS to its desktop and drive A's window
+  with the mouse (26.7 million steps, floppy through the disk port), and
+  EmuTOS in monochrome (17.3 million steps), the same at every step and
+  every frame. The first difference found was the CPU deciding in the
+  very clock its last event started, before the GLUE had latched the
+  interrupt level; fixed.
+- **Size and speed** (`make synth-st`): the whole ST 14,078 LUT4, 71% of
+  the 25F, 35.0 to 36.6 MHz over three seeds. On the way: the Shifter's
+  `/` and `%` by the group size had become dividers (21,000 LUT4 at
+  first); and the access's effects and the next clock's video counters are
+  worked out a CLK before the edge, as DIVS's overflow test is in the CPU.
+
+## Round 4 (2026-12-07): the 68000 rebuilt as microcode
+
+You asked to rethink and rebuild the round 3 core, which worked but did
+not fit.
+
+- **A microcoded 68000** ([m68.md](m68.md#the-gateware)): 371 microwords
+  of 188 bits in block RAM, one per system clock, written in
+  `tools/m68uc.py` (microprogram and assembler in one file) as a
+  translation of round 3's state machine; a decoder straight to each
+  instruction's first microword; a datapath with one address adder, one
+  write path, one ALU, the register file in LUT RAM, and division, shift
+  and multiply units. The bus unit is round 3's.
+- **Same behaviour**: all 317,500 single-step tests pass (also with
+  `-p` and `-c 8`); the test ROM (9 million steps) and EmuTOS to its
+  desktop and drive A (26.7 million steps) run in lockstep with the
+  model, the same throughout, with no clock without a bus event.
+- **Size and speed**: 7,898 LUT4 (from 18,453), 9,142 logic cells, 37%
+  of the 25F (from 86%); 34.6 MHz after routing (seeds 1 to 3: 34.3 to
+  35.2), so it meets the ST's 32 MHz. Synthesis and routing take about
+  a minute each.
+- **Two speed fixes on the way**: ABCD and SBCD now work in ten bits
+  rather than 32-bit integers (they had been the longest path), and the
+  ALU's four fields are kept a second time in flip-flops, because block
+  RAM gives its data 5.6 ns after the clock.
+
+## Round 3 (2026-12-07): the 68000 in gateware
+
+- **`rtl/cpu/m68/m68.v`**: the 68000 as a bus unit (events one after
+  another with no gap, one queued) and a sequencer that follows the
+  model routine by routine, four steps per CPU clock
+  ([m68.md](m68.md#the-gateware)).
+- **All 317,500 single-step tests pass** in Verilator
+  (`make check-rtl-m68`), every bus cycle compared as for the model,
+  and no gap between events; also when each test starts right after a
+  two-clock idle (`-p`), the tightest case for the decode.
+- **In lockstep with the model in the ST** (`sim/st_rtl.cpp`): two ST
+  models, one with the gateware as its CPU, compared after every step.
+  The test ROM (9 million steps, `make check-st-rtl`) and EmuTOS to its
+  desktop and into drive A (26.7 million steps, `make check-emutos-rtl`)
+  run the same throughout, wait states, bus errors, interrupts and STOP
+  included. This found a decode path one clock too slow that the vectors
+  cannot see.
+- **Size and speed** (`make synth-m68`): 18,453 LUT4, 86% of the 25F's
+  logic, about 21.7 MHz. Not fit for a board: the whole ST is budgeted
+  at 18 to 23 thousand LUT4, and the sequencer must run at 32 MHz. Next
+  round restructures the core around a shared datapath, held to the same
+  behaviour by the checks above.
+- **Yosys**: a process with several hundred function and task calls
+  stalled its PROC_MUX pass; the sequencer's helpers are macros now
+  (synthesis takes two minutes).
+- The ST model: `st_bus_ops()` for an outside CPU and the `extcpu`
+  setting; the DMA registers' high byte moved into the machine's state
+  (it was a `static`, shared between two machines).
+
+## Round 2 (2026-12-07): the ST model, EmuTOS on it
+
+Decisions (you, 2026-12-07): the name mach68; the ST first; the shell
+copied from mach65; EmuTOS's and AROS's sources may be read, no code
+taken; 143 ppm for the NTSC ST is accepted; the third machine later.
+
+- **The ST model** ([st.md](st.md)): GLUE, MMU (bank configurations with
+  the address folding TOS measures RAM by), Shifter (three resolutions,
+  palette), MFP 68901, keyboard ACIA with the IKBD's published protocol,
+  YM2149, DMA chip and WD1772 with two drives and .ST images; wait states,
+  E clock, bus errors for what is not there. `sim/st_run.c` runs it with
+  scripts of mouse moves, keys, pictures and pixel checks.
+- **EmuTOS boots to its desktop** (192 KB image, 1 MB, colour and
+  monochrome), and `make check-emutos` opens drive A with the mouse and
+  sees the file on it.
+- **The 68000 model gained bus errors**, and a fault EmuTOS found that the
+  single-step tests cannot: DBcc when its counter runs out (no test has
+  such a counter). 38 checks in `make check-misc` now.
+- **mach68's ST test ROM** (`roms/st/sttest.S`, ours, no OS): palette
+  bars and eight checks; `make check-st`, now part of `make check`.
+- **Building EmuTOS**: Ubuntu's m68k-linux-gnu gcc gives a 16-bit
+  `size_t` under `-mshort` and cannot build a working EmuTOS;
+  `tools/emutos/build-toolchain.sh` builds an m68k-elf gcc 13.2 (40
+  minutes), and `make emutos` builds both images from a pinned commit.
+- `tools/mkstdisk.py` makes 720 KB FAT12 disks with files.
+
+## Round 1 (2026-12-06)
+
+- The repository: `Makefile` (`make check`, `make vectors`), the
+  documents, mach65's shell copied at `ee790d0` with its documents in
+  `docs/mach65/`.
+- **The 68000 model** (`model/m68.c`): every instruction, addressing
+  mode and exception of the 68000, exact to the bus cycle; address
+  errors with their frames; interrupts, STOP, trace, wait states.
+- **`make check-model`**: 317,500 of 317,500 single-step tests pass,
+  every bus cycle compared. The first run passed 88.6%; what the
+  corrections settled is in [m68.md](m68.md), each one the kind the
+  manuals do not spell out (address error frames, MOVE.l's flags when
+  a write fails, CHK's comparison, the BCD instructions' V flag).
+- **`make check-misc`**: 28 checks of what the tests leave out (38 after round 2).
+- [timing.md](timing.md): the display's pixel clock as the machines'
+  own master clock; PLL settings from mach65's finder. The ST's NTSC
+  clock misses the 100 ppm target (143 ppm); PAL is within 11 ppm.
+
+## Next
+
+1. **Phase 3, the rest**: the bitstreams on a Lakritz and a Mozart ML2
+   (the monitor's view of 50 Hz over DVI, the memories on real pins, the
+   DDR3's training at 128 MHz, the card, USB); the Mozart's bitstream
+   written with a newer nextpnr; keyboard and mouse in the system bench (a
+   USB mouse in the device model); a menu (disks changed while running, a
+   reset key).
+2. The PSG's sound in gateware (and written out by the model), the E clock
+   in the processor, the DMA's bus cycles instead of a sector at once.
+3. In the model and gateware together: the ACSI hard disk, and the points
+   [st.md](st.md) lists as not yet exact.
+
+## Open questions for you
+
+- From the proposal: the Amiga Corporation e-mail, whether QEMU may be
+  run as a black box for the MMU core, where the MMU track lives.
+- Whether to ship the official EmuTOS release images on the card or our
+  own build of the same source (both GPL-2; the official ones are built
+  with EmuTOS's own toolchain).

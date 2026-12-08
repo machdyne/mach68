@@ -1,0 +1,13 @@
+# mach68 -- the ST test ROM (roms/st/sttest.S) in the ST model: every result square green, then the blue one.
+# A square n is at x = 16 + 24n (low resolution), y = 160..175; on the model's 640 x 400 picture, its middle is at (48 + 48n, 336).
+400 expect 48 336 00ff00
+400 expect 96 336 00ff00
+400 expect 144 336 00ff00
+400 expect 192 336 00ff00
+400 expect 240 336 00ff00
+400 expect 288 336 00ff00
+400 expect 336 336 00ff00
+400 expect 384 336 00ff00
+400 expect 432 336 0000ff
+400 expect 100 100 00ff00
+# the second bar (colour 2, green) at low-resolution x 40..59, y 20..99

@@ -1,0 +1,11 @@
+# mach68 -- the ST as a system from the card (sim/st_board_tb.cpp): EmuTOS (192 KB,
+# 60 Hz) from \SYS\MACH68\ST\TOS.IMG, tests/st/README.TXT's disk in drive A from A.ST,
+# no B.ST. Frames are the display's, from the machine's start. The desktop is up as
+# in the model (tests/emutos.script: by frame 990): the background green, the menu
+# bar's "Desk", the icon of drive A and its name (black where the model's are).
+990 expect 400 200 00ff00
+1000 expect 400 200 00ff00
+1000 expect 60 8 000000
+1000 expect 70 70 000000
+1000 expect 60 90 000000
+1000 shot build/board-desktop.ppm
