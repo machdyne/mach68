@@ -5,7 +5,12 @@ has the original's number of master clock cycles, every frame the
 machine makes is shown once with no frame buffer in the way, and the
 clock is within 100 parts in a million of the original's.
 
-## The display's pixel clock is the machine's master clock
+## The display's lines are the machine's lines
+
+(Rounds 7 to 9 used the master clock itself as the pixel clock. Monitors
+did not take that as a standard mode, so the display now has its own clock,
+7/8 of the ST's, locked: [display.md](display.md). What follows about the
+lines and frames still holds; the display's line is 7/8 as many clocks.)
 
 The 68000 machines make this simpler than the NES did. Their own
 master clock is already a pixel clock of a picture with lines twice as
@@ -55,7 +60,9 @@ same search with H equal to the master clocks of a display line).
 ## Monitors
 
 The pictures run at the machines' own rates: about 50 Hz (PAL),
-60 Hz (NTSC), 71.5 Hz (ST monochrome). 50 Hz over DVI is the one most
-likely to be refused; mach65's option of a standard rate through a
-buffer, not exact and saying so, stays the fallback. Phase 3 tries them
-on real monitors.
+60 Hz (NTSC), 71.5 Hz (ST monochrome). The first monitor tried (a 1280 x
+1024 one, on a Lakritz) takes both 50 and 60 Hz once each is sent in a
+standard mode's shape with every line the same length
+([display.md](display.md)); monochrome is not tried yet. mach65's option
+of a standard rate through a buffer, not exact and saying so, stays the
+fallback for a monitor that refuses 50 Hz.

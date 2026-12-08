@@ -6,11 +6,11 @@
  * mouse or pad a port, no hubs): Zeitlos's controller does not fit the 25F
  * beside the ST.
  *
- * The pixel clock is the ST's master clock: 48 MHz to 150.4 MHz, then to the
- * bit clock of 160.42 MHz and a fifth of it, 32.0851 MHz (+10.8 parts in a
- * million against the PAL ST's 32.084988 MHz; docs/timing.md).
+ * The clocks (boards/st/st_clk_lakritz.v): the ST's master clock 32.0856
+ * MHz (+17.9 parts in a million against the PAL ST's 32.084988), the
+ * display's pixel clock 7/8 of it, exactly, and its bit clock
+ * (docs/display.md).
  *
- * NOT RUN ON A BOARD.
  * Sources: ECP5-PLL; mach65's boards/nes/top.v (the DVI output cells, the
  * SDRAM's clock inverted, after Mach86 and Zeitlos).
  */
@@ -41,16 +41,14 @@ module top (
     inout  wire [15:0] sdram_dq,
     output wire        sdram_clock
 );
-    wire bclk, pclk, locked, mid, lock1, lock2;
-    sh_pll_ecp5 #(.IDIV(15), .FB(47), .OP(4), .PIXEL(0)) pll1 (.clkin(CLK_48), .bclk(mid), .pclk(), .locked(lock1));
-    sh_pll_ecp5 #(.IDIV(15), .FB(16), .OP(4), .PIXEL(1)) pll2 (.clkin(mid), .bclk(bclk), .pclk(pclk), .locked(lock2));
-    assign locked = lock1 & lock2;
+    wire bclk, pclk, vclk, locked;
+    st_clk_lakritz clocks (.CLK_48(CLK_48), .stclk(pclk), .vclk(vclk), .vbclk(bclk), .locked(locked));
 
     wire [1:0]  t_r, t_g, t_b, t_c;
     wire [15:0] m_dq_o, m_dq_i;
     wire        m_dq_oe;
-    st_board #(.CLK_HZ(32085333), .CPU_HZ(8021333), .USB_HOST(2)) sys (
-        .pclk(pclk), .bclk(bclk), .locked(locked), .menu_key(1'b0),
+    st_board #(.CLK_HZ(32085561), .CPU_HZ(8021390), .USB_HOST(2)) sys (
+        .pclk(pclk), .vclk(vclk), .bclk(bclk), .locked(locked), .menu_key(1'b0),
         .clk48(CLK_48), .usb_dp(usb_host_dp), .usb_dm(usb_host_dm),
         .tmds_r(t_r), .tmds_g(t_g), .tmds_b(t_b), .tmds_c(t_c), .led(LED_B),
         .sd_ss(SD_SS), .sd_sck(SD_SCK), .sd_mosi(SD_MOSI), .sd_miso(SD_MISO),

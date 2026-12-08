@@ -85,6 +85,7 @@ module st #(parameter HZ = 8021247, parameter MEM_DIRECT = 0) (
     output reg  [9:0]  vl_line,         // its number (0 at the frame's first)
     output reg  [9:0]  vl_len,          // its length in CPU clocks: 512, 508, 224 (monochrome)
     output reg  [9:0]  vl_df,           // the frame's first line of picture
+    output reg  [23:0] vl_bc,           // its border's colour: colour 0 as the line begins (black in monochrome)
     output reg         frame,           // one CLK: a frame begins (VBL)
     output reg         chips_reset,     // one CLK: the RESET instruction resets the chips
     output reg  [63:0] t,               // CPU clocks since power on
@@ -355,7 +356,7 @@ endtask
 always @(posedge clk) begin
     vo_en <= 1'b0; frame <= 1'b0; chips_reset <= 1'b0; vl_start <= 1'b0;
     if (rst) begin
-        vl_line <= 10'd0; vl_len <= 10'd512; vl_df <= 10'd63;
+        vl_line <= 10'd0; vl_len <= 10'd512; vl_df <= 10'd63; vl_bc <= 24'd0;
         div <= 2'd0; on <= 1'b0; t <= 64'd0; t10 <= 4'd0;
         memconf <= 4'd0; vbase_hi <= 0; vbase_mid <= 0; vcount <= 0; sync <= 2'd2; res <= mono ? 2'd2 : 2'd0;
         line <= 0; lcyc <= 0; hbl_p <= 1'b0; vbl_p <= 1'b0; dma_hi <= 0; psg_sel <= 0; rst_req <= 1'b0;
@@ -470,6 +471,7 @@ always @(posedge clk) begin
                 end else n_line = q_nline;
                 m_hbl = 1'b1;
                 vl_start <= 1'b1; vl_line <= n_line; vl_len <= c_len; vl_df <= c_df;
+                vl_bc <= m_res == 2'd2 ? 24'd0 : rgb(m_pal[0]);
             end
             n_lcyc = q_lcyc_n;
             // the Shifter (as model/st.c video_pixels): with the counters of this clock

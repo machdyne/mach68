@@ -11,8 +11,64 @@ Machdyne project.
 | 0 | repository, documents, vector fetch, harness, `make check` | **done** |
 | 1 | the 68000 | **model done**. **Gateware done in simulation**: microcoded; all 317,500 single-step tests pass, and it runs the test ROM and EmuTOS in lockstep with the model; 37% of a 25F, 34.6 MHz of the 32 needed. Still to come: the E clock in the processor and bus arbitration (BR/BG, for the Amiga) |
 | 2 | the ST in simulation | **done**: the whole ST in gateware (`rtl/st`) boots EmuTOS to its desktop in Verilator, in colour and monochrome, the same as the model at every instruction and every frame; 71% of the 25F at 35-36 MHz. The PSG's sound, ACSI and the DMA's real bus cycles remain |
-| 3 | the shell and the ST on both boards | **Lakritz done in simulation, not run on a board**: RAM and ROM in SDRAM; the display at the ST's clock; the I/O processor's firmware loads EmuTOS from a card and serves the floppy, and EmuTOS reaches its desktop from power-on in Verilator ([board.md](board.md)); the bitstream fits the 25F (92%) and meets 32 MHz (see round 7). **Mozart ML2 (DDR3) done in simulation** (round 8): the memory in DDR3 through Zeitlos's PHY at exactly twice the ST's clock, in lockstep with the model, and EmuTOS's desktop from power-on; its design places and routes on the 45F (77%) and meets its clocks, but this nextpnr crashes writing it (a newer one is needed). Still to come: running either on a board, keyboard and mouse checked in simulation, a menu |
+| 3 | the shell and the ST on both boards | **The Lakritz has run on a board**: from power-on, EmuTOS loaded from the card to its desktop on a monitor (round 8's bitstream, 2026-12-08); the display reworked after for that monitor (rounds 9 and 10: [display.md](display.md); round 10 not yet tried on the board); [board.md](board.md#on-the-board). In simulation: RAM and ROM in SDRAM; the display at 7/8 of the ST's clock in standard modes' shapes; the I/O processor's firmware loads EmuTOS from a card and serves the floppy, and EmuTOS reaches its desktop from power-on in Verilator ([board.md](board.md)); the bitstream fits the 25F (92%) and meets 32 MHz (round 10: 34.0 MHz). **Mozart ML2 (DDR3) done in simulation** (round 8): the memory in DDR3 through Zeitlos's PHY at exactly twice the ST's clock, in lockstep with the model, and EmuTOS's desktop from power-on; its design places and routes on the 45F (77%) and meets its clocks, but this nextpnr crashes writing it (a newer one is needed). Still to come: the ML2 on a board, keyboard, mouse and floppy checked on the Lakritz, keyboard and mouse checked in simulation, a menu |
 | 4 onward | | not started |
+
+## Round 10 (2026-12-08): the display in standard modes, filled
+
+- **README**: "Status: experimental", as mach65 has it.
+- **The problem** (the user's monitor, best mode 1280 x 1024 at 60 Hz):
+  round 9's picture sat at the top left with black to the right and below.
+  The monitor took the signal for 640 x 480 at 60 Hz and expected the
+  picture in 640 of every 800 clocks and 480 lines; it got 640 of 1,016
+  and 400.
+- **Decisions (the user, 2026-12-08)**: use the whole screen, for the Amiga
+  too; fill the lines a standard mode has beyond the ST's 400 with the
+  ST's border colour, as a real ST's monitor shows it.
+- **Tried on the monitor** (`boards/disptest/`, `make bit-disptest-lakritz`,
+  a test card in candidate timings): a pixel clock of 4/5 of the ST's (lines
+  of 812 and 813 clocks alternating) was refused, the same with every line
+  813 was shown: lines must all be one length. At 7/8 of the ST's clock
+  (28.075 MHz) lines are 889 clocks at 60 Hz and 896 at 50 Hz, every one:
+  60 Hz in 640 x 480's shape and 50 Hz in 720 x 576's fill the screen
+  (50 Hz in 640 x 480's shape left black at the bottom: the monitor takes
+  a 50 Hz frame for 720 x 576). 60 Hz looks cleaner; 50 Hz has slight waves
+  in thin lines (the monitor's rescaling).
+- **Built** ([display.md](display.md)): `rtl/st/st_disp.v` with two clocks
+  (the ST's writes the line buffer, the display's reads it), the shapes
+  above, the border in the line's colour 0 (`st.v`'s new `vl_bc`); the
+  clocks `boards/st/st_clk_lakritz.v` (PLL 1: the ST's 32.0856 MHz, +17.9
+  ppm; PLL 2: 28.075 and 140.37 MHz, exactly 7/8 and 35/8 of it) and a
+  third PLL in `st_clk_ml2.v`; `sh_text.v` with a write clock; the benches
+  run the display on its own clock.
+- **Checked**: `check-emutos-vl` (26,663,536 steps, the same throughout,
+  every display frame's picture the ST's, 0 timing faults, porches 53 and
+  33); the test ROM at 50 Hz (porches 71 and 39); EmuTOS in monochrome;
+  the DDR3 build (test ROM, 30 frames); `check-board`. `bit-st-lakritz`:
+  22,363 of 24,288 cells (92%), 42 of 56 block RAMs; the ST's clock 34.0
+  MHz (32.09 needed), the display's 71.5 (28.08).
+
+![What the monitor is sent: EmuTOS's desktop in its white border](img/st-display-full.png)
+
+## Round 9 (2026-12-08): the Lakritz on a board; the picture's place
+
+- **On the board** (the user, 2026-12-08): the Lakritz bitstream of round 8
+  with EmuTOS on the card reaches EmuTOS's GUI on a monitor. The first
+  run of mach68 on hardware.
+- **The picture's place**: the monitor drew the desktop about 150 pixels
+  right and 100 down. The display had its syncs straight after the
+  picture and the rest of each line and frame as back porch (264 clocks
+  and about 110 lines where VESA has 48 and 33), and the monitor places
+  the picture by its syncs. Now (`rtl/st/st_disp.v`) the back porches are
+  VESA's: 48 clocks; 34 lines in colour, 35 in monochrome; the rest is
+  front porch. The lockstep bench measures them as a monitor would
+  (`display: back porches ...`) and no longer counts the part of a frame
+  before the first vertical sync from power-on.
+- **Checked**: `check-st-vl` (test ROM, 100 frames), `check-emutos-vl`
+  (26,663,536 steps, the same throughout, 0 differences, 0 timing faults,
+  porches 48 and 34), EmuTOS in monochrome (300 frames, porches 48 and
+  35). `make bit-st-lakritz`: 22,581 of 24,288 cells (92%), the pixel
+  clock 35.9 MHz after routing (32.09 needed).
 
 ## Round 8 (2026-12-08): the ST's memory in DDR3, for the Mozart ML2
 

@@ -6,8 +6,10 @@
  * the card, says which disk images are in the drives, and lets the machine
  * go.
  *
- * Everything runs on the pixel clock, which is the ST's master clock
- * (32.085 MHz); `bclk` (five times it) only serialises.
+ * Everything runs on the ST's master clock (`pclk`, 32.0856 MHz) but the
+ * display's side: its pixel clock `vclk` is 7/8 of it, locked (the line
+ * buffer and the text cross over: docs/display.md), and `bclk` (five times
+ * vclk) only serialises.
  *
  * MEM_DDR3 = 1 (the Mozart ML2): the memory is DDR3 instead (rtl/st/st_sysd.v),
  * whose side runs on `dclk` (twice the pixel clock; boards/st/st_clk_ml2.v
@@ -27,7 +29,8 @@ module st_board #(
     parameter FONT = "build/font8x8.hex"
 ) (
     input  wire        pclk,
-    input  wire        bclk,
+    input  wire        vclk,                  // the display's pixel clock: 7/8 of pclk, locked (docs/display.md)
+    input  wire        bclk,                  // five times vclk, from the same PLL: the DVI's bits
     input  wire        locked,
     input  wire        menu_key,
     input  wire        clk48,
@@ -128,7 +131,7 @@ module st_board #(
     always @(posedge dclk) if (!d_locked || !phy_ready) d_rc <= 8'd0; else if (!d_rc[7]) d_rc <= d_rc + 8'd1;
     generate if (MEM_DDR3) begin : ddr
     st_sysd #(.HZ(CPU_HZ), .INIT_DIV(DDR3_INIT_DIV), .HOST_WAIT(1)) st (
-            .clk(pclk), .rst(rst), .hold(hold), .mem_ready(mem_ready), .phase_err(phase_err), .running(running),
+            .clk(pclk), .vclk(vclk), .rst(rst), .hold(hold), .mem_ready(mem_ready), .phase_err(phase_err), .running(running),
             .mono(mono), .bank0(bank0), .bank1(bank1), .rom_e0(rom_e0),
             .i_req(i_req), .i_we(i_we), .i_be(2'b11), .i_wa(i_wa), .i_wd(i_wd), .i_q(i_q), .i_done(i_done),
             .mem_late(mem_late),
@@ -152,7 +155,7 @@ module st_board #(
         assign sd_ba = 2'd0; assign sd_a = 13'd0; assign sd_dm = 2'd0; assign sd_dq_o = 16'd0; assign sd_dq_oe = 1'b0;
     end else begin : sdram
     st_sys #(.HZ(CPU_HZ), .WAIT(SD_WAIT), .HOST_WAIT(1)) st (
-            .clk(pclk), .rst(rst), .hold(hold), .mem_ready(mem_ready), .phase_err(phase_err), .running(running),
+            .clk(pclk), .vclk(vclk), .rst(rst), .hold(hold), .mem_ready(mem_ready), .phase_err(phase_err), .running(running),
             .mono(mono), .bank0(bank0), .bank1(bank1), .rom_e0(rom_e0),
             .i_req(i_req), .i_we(i_we), .i_be(2'b11), .i_wa(i_wa), .i_wd(i_wd), .i_q(i_q), .i_done(i_done),
             .sd_cke(sd_cke), .sd_cs_n(sd_cs_n), .sd_ras_n(sd_ras_n), .sd_cas_n(sd_cas_n), .sd_we_n(sd_we_n),
@@ -174,11 +177,11 @@ module st_board #(
         assign ddr3_clk_p = 1'b0;
     end endgenerate
     sh_text #(.FONT(FONT)) text (
-        .clk(pclk), .wr(text_wr), .wr_addr(text_addr), .wr_data(text_data),
+        .clk(vclk), .wclk(pclk), .wr(text_wr), .wr_addr(text_addr), .wr_data(text_data),
         .x(ov_x), .y(ov_y), .on(ov_on), .hl(ov_hl)
     );
     m86_dvi dvi (
-        .pclk(pclk), .bclk(bclk), .r(vr), .g(vg), .b(vb), .de(vde), .hsync(vhs), .vsync(vvs),
+        .pclk(vclk), .bclk(bclk), .r(vr), .g(vg), .b(vb), .de(vde), .hsync(vhs), .vsync(vvs),
         .tmds_r(tmds_r), .tmds_g(tmds_g), .tmds_b(tmds_b), .tmds_c(tmds_c)
     );
     assign led = io_led | phase_err;

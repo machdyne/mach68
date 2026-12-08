@@ -30,7 +30,7 @@
 // Addresses are 16-bit words: the ST's RAM at word 0 (4 MB), its ROM at word
 // 0x400000; the host reaches all 32 MB.
 //
-// NOT RUN ON A BOARD.
+// Run on a Lakritz (2026-12-08): EmuTOS boots from it (docs/board.md).
 // Sources: the SDRAM parts' data sheets; mach65's sh_sdram.v (the start-up, the
 // clocking, the capture at the falling edge).
 

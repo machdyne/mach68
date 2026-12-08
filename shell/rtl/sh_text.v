@@ -5,7 +5,8 @@
  *
  * A cell: bits 7:0 the character (the font has 20h to DFh), bit 8
  * highlighted. The I/O processor writes cells; nothing reads them
- * back.
+ * back. (mach68: the cells are written at `wclk`, the I/O processor's
+ * clock, and read at `clk`, the display's: a RAM with a clock on each side.)
  *
  * The display says which pixel it will show two clocks from now (`x`,
  * `y`); `on` is that pixel, lit or not, and `hl` its cell's
@@ -18,6 +19,7 @@ module sh_text #(
     parameter FONT = "build/font8x8.hex"
 ) (
     input  wire        clk,
+    input  wire        wclk,
     input  wire        wr,
     input  wire [10:0] wr_addr,     // row * 40 + column
     input  wire [8:0]  wr_data,
@@ -39,8 +41,8 @@ module sh_text #(
     reg  [2:0]  fy, fx, fx1;
     reg  [7:0]  bits;
     reg         hl1;
+    always @(posedge wclk) if (wr) cells[wr_addr] <= wr_data;
     always @(posedge clk) begin
-        if (wr) cells[wr_addr] <= wr_data;
         // one clock: the cel
         cel <= cells[ra];
         fy <= y[3:1]; fx <= x[3:1];

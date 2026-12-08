@@ -46,17 +46,21 @@ static long dframes;
 static int counting;        // from the machine's third frame: before, the display changes from its own lines to the machine's
 static void display()
 {
+    // the frame's shape from its lines' length (docs/display.md): the shown width and lines, the picture's place
+    int ha = hlen == 896 ? 747 : hlen == 784 ? 640 : 711, va = hlen == 896 ? 576 : 480;
+    int px0 = (ha - W) / 2, py0 = (va - H) / 2;
     if (!top->vvs && vs_p) {
-        if (sy >= 0 && sy != H && counting) bad++;
+        if (sy >= 0 && sy != va && counting) bad++;
         dframes++; flines = lines; lines = 0; sy = -1;
     }
     if (!top->vhs && hs_p) { hlen = hcnt; hcnt = 0; lines++; }
     hcnt++;
     if (top->vde) {
         if (sy < 0) sy = 0;
-        if (sx < W && sy < H) scr[sy * W + sx] = (top->vr << 16) | (top->vg << 8) | top->vb;
+        int x = sx - px0, y = sy - py0;
+        if (x >= 0 && x < W && y >= 0 && y < H) scr[y * W + x] = (top->vr << 16) | (top->vg << 8) | top->vb;
         sx++;
-    } else if (de_p) { if (sx != W && counting) bad++; sy++; sx = 0; }
+    } else if (de_p) { if (sx != ha && counting) bad++; sy++; sx = 0; }
     de_p = top->vde; hs_p = top->vhs; vs_p = top->vvs;
 }
 static void save_ppm(const char *name)
@@ -83,7 +87,9 @@ static void tick()
     top->sd_dq_i = sdram.dq_fall();
     top->pclk = 0; top->eval();
 #endif
-    display();
+    // the display's clock: 7 of its cycles in 8 of the ST's
+    static int vacc;
+    if ((vacc += 7) >= 8) { vacc -= 8; top->vclk = 1; top->eval(); top->vclk = 0; top->eval(); display(); }
     auto *R = top->rootp;
     if (R->st_board__DOT__hreq) floppies++;
     if (MEMG(hwait)) hold_clocks++;

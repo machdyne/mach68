@@ -21,8 +21,8 @@ help:
 	@echo "make synth-m68    the gateware 68000 alone through yosys and nextpnr for the 25F: size and speed"
 	@echo "make firmware     the I/O processor's firmware for the ST (needs clang and ld.lld for RISC-V)"
 	@echo "make check-board  the ST as a system from power-on: the firmware loads EmuTOS from a card image, the desktop comes up (long)"
-	@echo "make bit-st-lakritz  the bitstream for the Lakritz (NOT RUN ON A BOARD)"
-	@echo "make bit-st-ml2   the bitstream for the Mozart ML2, memory in DDR3 (NOT RUN ON A BOARD)"
+	@echo "make bit-st-lakritz  the bitstream for the Lakritz (runs EmuTOS on a board)"
+	@echo "make bit-st-ml2   the bitstream for the Mozart ML2, memory in DDR3 (not yet run on a board)"
 	@echo "make check-st-vld the ST with its memory in DDR3, in lockstep with the model (slow)"
 
 check: check-docs check-model check-misc check-st
@@ -177,18 +177,27 @@ build/card.img: build/emutos/etos192us.img build/test.st tools/mkfatimg.py
 check-board: build/vboard/st_board_tb build/card.img firmware
 	./build/vboard/st_board_tb build/card.img -n 1000 -s tests/board.script
 
-# ---- the bitstream for the Lakritz (Yosys, nextpnr-ecp5, ecppack). NOT RUN ON A BOARD. ----
+# ---- the bitstream for the Lakritz (Yosys, nextpnr-ecp5, ecppack). Runs EmuTOS on a board (docs/board.md). ----
 SEED ?= 1
 # nextpnr-ecp5 0.6 (Ubuntu's) places and routes the Mozart's design and then crashes writing it, as it
 # does with Zeitlos's own DDR3 subsystem alone: a newer one is needed there (NEXTPNR=...)
 NEXTPNR ?= nextpnr-ecp5
-bit-st-lakritz: $(RTL_M68) $(UCODE) $(BOARD_RTL) boards/st/top.v shell/rtl/sh_pll_ecp5.v shell/rtl/sh_hid2.v $(HID_RTL) boards/lakritz.lpf firmware
+bit-st-lakritz: $(RTL_M68) $(UCODE) $(BOARD_RTL) boards/st/top.v boards/st/st_clk_lakritz.v shell/rtl/sh_hid2.v $(HID_RTL) boards/lakritz.lpf firmware
 	@mkdir -p build/lakritz
-	yosys -q -l build/lakritz/st.yosys.log -p "read_verilog -Irtl/cpu/m68 boards/st/top.v shell/rtl/sh_pll_ecp5.v shell/rtl/sh_hid2.v $(HID_RTL) $(BOARD_RTL) $(RTL_M68); synth_ecp5 -top top -json build/lakritz/st.json"
+	yosys -q -l build/lakritz/st.yosys.log -p "read_verilog -Irtl/cpu/m68 boards/st/top.v boards/st/st_clk_lakritz.v shell/rtl/sh_hid2.v $(HID_RTL) $(BOARD_RTL) $(RTL_M68); synth_ecp5 -top top -json build/lakritz/st.json"
 	$(NEXTPNR) --25k --package CABGA256 --speed 6 --seed $(SEED) --lpf boards/lakritz.lpf --json build/lakritz/st.json \
 	    --textcfg build/lakritz/st.config --timing-allow-fail -q -l build/lakritz/st.pnr.log
 	ecppack --compress build/lakritz/st.config build/lakritz/mach68-st-lakritz.bit
 	@grep -E "TRELLIS_COMB|TRELLIS_FF|DP16KD|MULT18X18D|EHXPLLL|Max frequency" build/lakritz/st.pnr.log | tail -9
+
+# ---- the display test (a test card in the timings to come: docs/display.md) ----
+bit-disptest-lakritz: boards/disptest/disptest.v boards/disptest/top_lakritz.v boards/st/st_clk_lakritz.v shell/ext/mach86/m86_dvi.v boards/lakritz.lpf
+	@mkdir -p build/disptest
+	yosys -q -l build/disptest/yosys.log -p "read_verilog boards/disptest/top_lakritz.v boards/disptest/disptest.v boards/st/st_clk_lakritz.v shell/ext/mach86/m86_dvi.v; synth_ecp5 -top top -json build/disptest/dt.json"
+	$(NEXTPNR) --25k --package CABGA256 --speed 6 --seed $(SEED) --lpf boards/lakritz.lpf --lpf-allow-unconstrained --json build/disptest/dt.json \
+	    --textcfg build/disptest/dt.config -q -l build/disptest/pnr.log
+	ecppack --compress build/disptest/dt.config build/disptest/mach68-disptest-lakritz.bit
+	@grep -E "Max frequency" build/disptest/pnr.log | tail -4
 
 # ---- the bitstream for the Mozart with a Sechzig ML2 (45F, DDR3). NOT RUN ON A BOARD. ----
 ZDDR := shell/ext/zeitlos/ddr3
@@ -202,4 +211,4 @@ bit-st-ml2: $(RTL_M68) $(UCODE) $(BOARD_RTL) $(ML2_RTL) boards/mozart_ml2.lpf fi
 	ecppack --compress build/ml2/st.config build/ml2/mach68-st-ml2.bit
 	@grep -E "TRELLIS_COMB|TRELLIS_FF|DP16KD|MULT18X18D|EHXPLLL|Max frequency" build/ml2/st.pnr.log | tail -12
 
-.PHONY: firmware check-board check-board-ddr3 bit-st-lakritz bit-st-ml2 check-st-vld check-emutos-vld help check check-docs vectors check-model check-misc check-st emutos check-emutos st-disk check-rtl-m68 check-st-rtl check-emutos-rtl synth-m68 check-st-vl check-emutos-vl synth-st
+.PHONY: bit-disptest-lakritz firmware check-board check-board-ddr3 bit-st-lakritz bit-st-ml2 check-st-vld check-emutos-vld help check check-docs vectors check-model check-misc check-st emutos check-emutos st-disk check-rtl-m68 check-st-rtl check-emutos-rtl synth-m68 check-st-vl check-emutos-vl synth-st

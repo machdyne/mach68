@@ -4,8 +4,11 @@ The Atari ST as a system: the machine in gateware with its memory and its
 display, the shell's I/O processor with the card, the text and USB, and the
 DVI output. Built for the Lakritz (ECP5 25F, 32 MB SDRAM) and for the
 Mozart with a Sechzig ML2 (ECP5 45F, DDR3L; [below](#on-the-mozart-ml2-memory-in-ddr3)).
-**Not run on a board yet**: everything here is checked in simulation only,
-and the bitstreams are built for their size and speed.
+**It has run on a board**: on a Lakritz, the bitstream loads EmuTOS from
+the card and reaches its desktop on a monitor ([below](#on-the-board)).
+The keyboard, the mouse and the floppy have not been tried there yet, and
+the Mozart ML2 has not been run on a board. Everything else here is
+checked in simulation.
 
 | Part | File | What it does |
 |---|---|---|
@@ -18,35 +21,35 @@ and the bitstreams are built for their size and speed.
 
 ## The display
 
-The pixel clock is the ST's master clock (32.085 MHz,
-[timing.md](timing.md)). The ST starts each of its lines (`vl_start` from
-`st.v`), and the display starts its own with it and shows the line the ST
-has just finished, from a buffer of two lines (one block RAM, 9 bits a
-pixel). A colour line of the ST (2,048 clocks) is two display lines of
-1,024; a monochrome line (896 clocks) is one. So every frame the ST makes
-is shown once, a line late, and the display's frame is the ST's:
+[display.md](display.md) has the whole of it: how it was worked out on the
+first Lakritz's monitor, and why. In short: the display's pixel clock is
+7/8 of the ST's master clock (28.075 MHz, locked), so every display line has
+the same whole number of clocks; the ST starts each of its lines (`vl_start`
+from `st.v`), and the display starts its own with it and shows the line the
+ST has just finished, from a buffer of two lines (one block RAM, 9 bits a
+pixel, written at the ST's clock and read at the display's). Every frame the
+ST makes is shown once, a line late, in a standard mode's shape:
 
-| The ST's frame | Display lines | A line | Rate |
-|---|---|---|---|
-| Colour, 50 Hz | 626 | 1,024 clocks | 50.05 Hz |
-| Colour, 60 Hz | 526 | 1,016 | 59.96 Hz |
-| Monochrome | 501 | 896 | 71.5 Hz |
+| The ST's frame | Sent as | Display lines | A line | Shown | Rate |
+|---|---|---|---|---|---|
+| Colour, 60 Hz | 640 x 480 | 526 | 889 clocks | 711 x 480 | 59.96 Hz |
+| Colour, 50 Hz | 720 x 576 | 626 | 896 | 747 x 576 | 50.05 Hz |
+| Monochrome | (not tried on a monitor) | 501 | 784 | 640 x 480 | 71.5 Hz |
 
-The active area is the ST's picture, 640 x 400 (a low-resolution pixel two
-wide, a colour line twice); the border is not shown. Horizontally: 640,
-front porch 16, sync 96, back porch the rest. Vertically, in the ST's
-lines: the picture, 5 lines, the sync (two display lines), the rest. Syncs
-are low when active. Whether monitors take 50 Hz and these lines over DVI
-is for the board ([timing.md](timing.md#monitors)).
+The shown area is the ST's picture, 640 x 400 (a low-resolution pixel two
+wide, a colour line twice), in the middle, and around it the ST's border in
+the line's colour 0 (black in monochrome), as a real ST's monitor shows it.
+Sync and back porch are the standard's, scaled by the line's length; the
+rest is front porch. Syncs are low when active.
 
 While the ST is held in reset (the firmware is loading its ROM) no line
 starts; the display runs on by itself with lines and frames of the kind it
 last had, so the monitor keeps a picture and the shell's text is seen.
 
-Checked: `sim/st_vl.cpp` takes the display's pins (before the DVI encoder)
-and compares every display frame with the ST's own picture, pixel for
-pixel, and the lines, their lengths and the syncs; the test ROM (398
-frames, colour) and EmuTOS in monochrome (298 frames) matched throughout.
+Checked: `sim/st_vl.cpp` runs the display on its own clock (7 cycles in 8
+of the ST's), takes its pins (before the DVI encoder) and compares the
+picture in every display frame with the ST's own, pixel for pixel, and the
+lines, their lengths, the shown area and the porches.
 
 ## The I/O processor and its firmware
 
@@ -125,22 +128,38 @@ USB device (mach65's `usbdev.h` models a keyboard and a pad, not a mouse).
 
 ## On the Lakritz
 
-`make bit-st-lakritz` builds the bitstream (PLLs: 48 MHz to 150.4, then to
-160.43 and 32.085 MHz, +10.6 parts in a million):
+`make bit-st-lakritz` builds the bitstream (`boards/st/st_clk_lakritz.v`:
+the ST's clock 32.0856 MHz, +17.9 parts in a million; the display's 7/8 of
+it, [display.md](display.md)):
 
 | | Lakritz (25F), seed 1 |
 |---|---|
-| Logic cells | 22,554 of 24,288 (92%) |
+| Logic cells | 22,363 of 24,288 (92%) |
 | Flip-flops | 4,776 |
 | Block RAM | 42 of 56 (the I/O processor's 64 KB is 32 of them) |
 | DSP, PLL | 4 of 28, 2 of 2 |
-| The pixel clock after routing | 34.7 MHz for the 32.09 needed |
+| After routing (round 10) | the ST's clock 34.0 MHz for the 32.09 needed, the display's 71.5 for 28.08 |
 
 It fits only without Zeitlos's USB controller: with it the design needed
 112% of the 25F's logic cells. So the Lakritz has the small USB input
 (`sh_hid2.v`): one low-speed keyboard, mouse or pad on each port, no hubs.
 92% leaves little room: the menu and anything more of the shell will need
 the 45F (the Mozart ML2) or a smaller I/O processor.
+
+### On the board
+
+The first runs (2026-12-08, the user's Lakritz, a monitor whose best mode
+is 1280 x 1024 at 60 Hz, EmuTOS 192 KB US on the card):
+
+| Bitstream | What was seen |
+|---|---|
+| Round 8 | Power-on to EmuTOS's desktop: the PLLs, the SDRAM at 32 MHz on its real pins, the card and the firmware's ROM loading, the 68000 and the ST's chips, DVI. The picture about 150 pixels right of and 100 below its place |
+| Round 9 (VESA's back porches) | The desktop at the top left; black to its right and below it (the monitor took the signal for 640 x 480 and expected the picture in 640 of 800 clocks a line, and 480 lines) |
+| Display tests ([display.md](display.md)) | Lines of two lengths refused; lines all of one length taken. At 7/8 of the ST's clock: 60 Hz in 640 x 480's shape and 50 Hz in 720 x 576's fill the screen |
+| Round 10 (the display at 7/8, the border filled) | not yet tried |
+
+Not yet tried on the board: a keyboard and a mouse (`sh_hid2.v`), the
+floppy (opening drive A), monochrome, 50 Hz TOS.
 
 ## On the Mozart ML2: memory in DDR3
 

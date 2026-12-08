@@ -148,12 +148,32 @@ static std::vector<inj_t> injq;
 // frame, and its timing
 static uint32_t dfb[ST_W * ST_H];
 static struct { int dx, dy, de, hs, vs, nvs, lines, hcnt, hlen, bad, fbad, mixed, was_mixed, hl0; long frames, diff, skipped; int flen[4], hl[4]; } dsp;
+// the porches as a monitor sees them: clocks from the end of a horizontal sync to the picture,
+// lines from the end of a vertical sync to the picture's first (counted at the horizontal syncs)
+static struct { long hsince, vlines; int hbp, vbp, vseen, first; } por;
+static uint32_t full[800 * 600];        // the whole shown area, border and all (ST_FULL=file.ppm saves the last)
+static int full_w, full_h;
 static void display_clk()
 {
     int de = B->dv_de, hs = B->dv_hs, vs = B->dv_vs;
+    por.hsince++;
+    if (hs && !dsp.hs) por.hsince = 0;
+    if (!hs && dsp.hs) por.vlines++;
+    if (vs && !dsp.vs) { por.vlines = 0; por.vseen = 1; por.first = 1; }
+    if (de && !dsp.de) { por.hbp = por.hsince; if (por.first && por.vseen) { por.vbp = por.vlines; por.first = 0; } }
     uint32_t c = B->dv_r << 16 | B->dv_g << 8 | B->dv_b;
-    if (de) { if (dsp.dx < ST_W && dsp.dy < ST_H) dfb[dsp.dy * ST_W + dsp.dx] = c; dsp.dx++; }
-    else if (!de && dsp.de) { if (dsp.dx != ST_W) dsp.fbad++; dsp.dx = 0; dsp.dy++; }
+    // the shape of the frame, from its lines' length (docs/display.md): the shown width and lines, the
+    // picture's place in them
+    int ha = dsp.hlen == 896 ? 747 : dsp.hlen == 784 ? 640 : 711;
+    int va = dsp.hlen == 896 ? 576 : 480;
+    int px0 = (ha - ST_W) / 2, py0 = (va - ST_H) / 2;
+    if (de) {
+        if (dsp.dx < 800 && dsp.dy < 600) full[dsp.dy * 800 + dsp.dx] = c;
+        int x = dsp.dx - px0, y = dsp.dy - py0;
+        if (x >= 0 && x < ST_W && y >= 0 && y < ST_H) dfb[y * ST_W + x] = c;
+        dsp.dx++;
+    }
+    else if (!de && dsp.de) { if (dsp.dx != ha) dsp.fbad++; dsp.dx = 0; dsp.dy++; }
     if (!de && c) dsp.fbad++;
     dsp.hcnt++;
     if (!hs && dsp.hs) {
@@ -161,11 +181,11 @@ static void display_clk()
         if (dsp.lines++ == 1) dsp.hl0 = dsp.hlen; else if (dsp.lines > 1 && dsp.hlen != dsp.hl0) dsp.mixed = 1;
     }
     if (!vs && dsp.vs) {
-        if (dsp.dy != ST_H) dsp.fbad++;
+        if (dsp.dy != (dsp.hlen == 896 ? 576 : 480)) dsp.fbad++;
         // a frame in which the ST changed its kind of frame (its lines' length), and the one
         // after it, are as irregular as the change makes them: not counted against the display
-        int skip = dsp.mixed || dsp.was_mixed;
-        if (skip) dsp.skipped++; else dsp.bad += dsp.fbad;
+        int skip = dsp.mixed || dsp.was_mixed || dsp.nvs == 0;      // (and the part of a frame from power-on)
+        if (skip) dsp.skipped++; else { if (dsp.fbad && getenv("ST_DSPDBG")) printf("display frame %d: %d faults, %d picture lines, %d lines, hlen %d\n", dsp.nvs, dsp.fbad, dsp.dy, dsp.lines, dsp.hlen); dsp.bad += dsp.fbad; }
         dsp.was_mixed = dsp.mixed; dsp.mixed = 0; dsp.fbad = 0;
         if (dsp.nvs++ >= 2 && !skip) {
             dsp.frames++;
@@ -175,6 +195,7 @@ static void display_clk()
             }
             dsp.flen[0] = dsp.lines; dsp.hl[0] = dsp.hlen;
         }
+        full_w = dsp.hlen == 896 ? 747 : dsp.hlen == 784 ? 640 : 711; full_h = dsp.dy;
         dsp.dy = 0; dsp.lines = 0;
     }
     dsp.de = de; dsp.hs = hs; dsp.vs = vs;
@@ -199,7 +220,13 @@ static void clk1()
     B->sd_dq_i = sdram.dq_fall();
     B->clk = 0; B->eval();
 #endif
-    display_clk();
+    // the display's clock: 7 of its cycles in 8 of the ST's (docs/display.md)
+    static int vacc;
+    if ((vacc += 7) >= 8) {
+        vacc -= 8;
+        B->vclk = 1; B->eval(); B->vclk = 0; B->eval();
+        display_clk();
+    }
     if (B->vo_en) {
         int n = B->vo_n;
         for (int k = 0; k < n; k++) {
@@ -435,6 +462,13 @@ int main(int argc, char **argv)
             }
         }
         if (fr % 50 == 0) { printf("frame %ld: %llu steps, pc %06x\n", fr, (unsigned long long)steps, (unsigned)CPU(AU)); fflush(stdout); }
+    }
+    printf("display: back porches %d clocks, %d lines\n", por.hbp, por.vbp);
+    if (getenv("ST_FULL") && full_w && full_h <= 600) {
+        FILE *f = fopen(getenv("ST_FULL"), "wb");
+        if (f) { fprintf(f, "P6\n%d %d\n255\n", full_w, full_h);
+                 for (int y = 0; y < full_h; y++) for (int x = 0; x < full_w; x++) { uint32_t c = full[y * 800 + x]; fputc(c >> 16, f); fputc(c >> 8, f); fputc(c, f); }
+                 fclose(f); }
     }
     printf("display: %ld frames, %d lines of %d clocks the last; %ld differ from the picture; %d timing faults (%ld frames around a change of frame not counted)\n",
            dsp.frames, dsp.flen[0], dsp.hl[0], dsp.diff, dsp.bad, dsp.skipped);

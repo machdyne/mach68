@@ -37,14 +37,14 @@ module top (
     output wire        ddr3_clk_p,
     output wire        AUD_DIN
 );
-    wire bclk, pclk, eclk, dclk, ddrdel, d_pause, phy_rst, phy_ready, locked;
+    wire bclk, vclk, pclk, eclk, dclk, ddrdel, d_pause, phy_rst, phy_ready, locked;
     st_clk_ml2 clocks (
-        .clk48(CLK_48), .bclk(bclk), .pclk(pclk), .eclk(eclk), .dclk(dclk), .ddrdel(ddrdel),
+        .clk48(CLK_48), .bclk(bclk), .vclk(vclk), .pclk(pclk), .eclk(eclk), .dclk(dclk), .ddrdel(ddrdel),
         .pause(d_pause), .phy_rst(phy_rst), .phy_ready(phy_ready), .locked(locked));
 
     wire [1:0] t_r, t_g, t_b, t_c;
     st_board #(.CLK_HZ(32085333), .CPU_HZ(8021333), .MEM_DDR3(1), .USB_HOST(1)) sys (
-        .pclk(pclk), .bclk(bclk), .locked(locked), .menu_key(1'b0),
+        .pclk(pclk), .vclk(vclk), .bclk(bclk), .locked(locked), .menu_key(1'b0),
         .clk48(CLK_48), .usb_dp(usb_host_dp), .usb_dm(usb_host_dm),
         .tmds_r(t_r), .tmds_g(t_g), .tmds_b(t_b), .tmds_c(t_c), .led(LED_B),
         .sd_ss(SD_SS), .sd_sck(SD_SCK), .sd_mosi(SD_MOSI), .sd_miso(SD_MISO),

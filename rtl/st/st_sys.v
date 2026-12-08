@@ -62,7 +62,8 @@ module st_sys #(parameter HZ = 8021247, parameter [3:0] K0 = 4'd10, parameter [1
     output wire [2:0]  vo_n,
     output wire        vo_wide, vo_dbl,
     output wire [95:0] vo_c,
-    // the picture for the DVI encoder (rtl/st/st_disp.v), at CLK
+    // the picture for the DVI encoder (rtl/st/st_disp.v), at the display's clock (7/8 of CLK)
+    input  wire        vclk,
     output wire [7:0]  dv_r, dv_g, dv_b,
     output wire        dv_de, dv_hs, dv_vs,
     input  wire        ov_show, ov_on, ov_hl,
@@ -85,7 +86,7 @@ always @(posedge clk)
     if (rst || !mem_ready || hold) running <= 1'b0;
     else if (kpos == K0) running <= 1'b1;
 
-wire vl_start; wire [9:0] vl_line, vl_len, vl_df;
+wire vl_start; wire [9:0] vl_line, vl_len, vl_df; wire [23:0] vl_bc;
 wire m_pstart, m_req, m_we, m_qv, v_req; wire [1:0] m_be; wire [23:0] m_wa, v_wa; wire [15:0] m_wd, m_q, v_q;
 
 st_mem #(.WAIT(WAIT)) mem (
@@ -106,13 +107,13 @@ st #(.HZ(HZ)) top (
     .d_sides0(d_sides0), .d_sides1(d_sides1), .d_tracks0(d_tracks0), .d_tracks1(d_tracks1),
     .hreq(hreq), .hop(hop), .hdrive(hdrive), .hoff(hoff), .haddr(haddr), .hid0(hid0), .hid1(hid1),
     .vo_en(vo_en), .vo_x(vo_x), .vo_y(vo_y), .vo_n(vo_n), .vo_wide(vo_wide), .vo_dbl(vo_dbl), .vo_c(vo_c),
-    .vl_start(vl_start), .vl_line(vl_line), .vl_len(vl_len), .vl_df(vl_df),
+    .vl_start(vl_start), .vl_line(vl_line), .vl_len(vl_len), .vl_df(vl_df), .vl_bc(vl_bc),
     .frame(frame), .chips_reset(chips_reset), .t(t), .t_evend(t_evend), .tick_o(tick), .cpu_boundary(cpu_boundary)
 );
 
 st_disp disp (
-    .clk(clk), .rst(rst), .vo_en(vo_en), .vo_x(vo_x), .vo_n(vo_n), .vo_wide(vo_wide), .vo_c(vo_c),
-    .vl_start(vl_start), .vl_line(vl_line), .vl_len(vl_len), .vl_df(vl_df),
+    .clk(clk), .rst(rst), .vclk(vclk), .vo_en(vo_en), .vo_x(vo_x), .vo_n(vo_n), .vo_wide(vo_wide), .vo_c(vo_c),
+    .vl_start(vl_start), .vl_line(vl_line), .vl_len(vl_len), .vl_df(vl_df), .vl_bc(vl_bc),
     .ov_show(ov_show), .ov_x(ov_x), .ov_y(ov_y), .ov_on(ov_on), .ov_hl(ov_hl),
     .r(dv_r), .g(dv_g), .b(dv_b), .de(dv_de), .hsync(dv_hs), .vsync(dv_vs)
 );

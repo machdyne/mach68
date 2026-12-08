@@ -6,7 +6,8 @@
 |---|---|
 | [st.md](st.md) | The Atari ST: the model and the gateware, its memory map and chips, how they meet in a clock, EmuTOS, the test ROM; the whole machine's size and speed |
 | [m68.md](m68.md) | The 68000: the model and the gateware, what they are checked against, what the checks settled; the gateware's size and speed |
-| [board.md](board.md) | The ST as a system on a board: the display, the I/O processor and its firmware, the card, USB; the Lakritz's bitstream |
+| [display.md](display.md) | The display: standard modes' shapes, filled with the machine's border; the monitor tests |
+| [board.md](board.md) | The ST as a system on a board: the display, the I/O processor and its firmware, the card, USB; the Lakritz's bitstream and what it has done on a board; the Mozart ML2 |
 | [timing.md](timing.md) | What "as fast as the real machine" means for the ST and the Amiga; the display's clock; the PLL settings |
 | [shell.md](shell.md) | Everything that is not the machine: mach65's shell, and what the 68000 machines change in it |
 

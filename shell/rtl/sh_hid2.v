@@ -20,7 +20,8 @@
  * Each report is taken over onto the pixel clock whole (a toggle through
  * two registers, the report's bytes held while it travels).
  *
- * NOT RUN ON A BOARD. Sources: nand2mario's usb_hid_host (its ports).
+ * In the Lakritz's bitstream, which has run on a board (2026-12-08); a keyboard
+ * and a mouse on it not yet tried. Sources: nand2mario's usb_hid_host (its ports).
  */
 `default_nettype none
 module sh_hid2 (
