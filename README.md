@@ -12,22 +12,25 @@ Sister project of [mach65](https://github.com/machdyne/mach65),
 [Zeitlos](https://github.com/machdyne/zeitlos) and
 [Kakao](https://github.com/machdyne/kakao), and built on mach65's shell.
 
-> **Status: experimental.** mach68 is new. The Atari ST is the only
-> machine so far. It has run on a board: on a Lakritz it loads EmuTOS from
-> an SD card and reaches the desktop on a monitor. In simulation the whole
-> machine in gateware is the same as its reference model at every
-> instruction and every frame. The keyboard, the mouse and the floppy are
-> not yet tried on the board, and the Mozart ML2 (DDR3) build has not run on a
-> board. The Amiga 500 ([docs/amiga.md](docs/amiga.md)) is in gateware, the
-> same as its model at every instruction. On a Lakritz it boots AROS from its
-> floppy to Workbook with a USB mouse and keyboard, runs the demo ORDO, and
-> with the AROS Live CD as an ISO on the card (an A600-style IDE CD-ROM drive)
-> loads AROS's commands and programs from the CD. Sound goes out on the
-> Lakritz's audio pins (not yet listened to). Expect things that crash or misbehave, and
-> please report them with the board, the monitor and what happened
-> ([docs/status.md](docs/status.md)).
+> **Status: experimental.** mach68 is new. Two machines so far, both run on a
+> board:
+>
+> - **The Atari ST**: on a Lakritz it loads EmuTOS from an SD card and reaches
+>   the desktop on a monitor. The keyboard, the mouse and the floppy are not
+>   yet tried on the board; the Mozart ML2 (DDR3) build has not run on a board.
+> - **The Amiga 500** ([docs/amiga.md](docs/amiga.md)): on a Lakritz it boots
+>   AROS from its floppy to Workbook with a USB mouse and keyboard, runs the
+>   demo ORDO, and mounts the AROS Live CD (an ISO on the card, in an
+>   A600-style IDE CD-ROM drive). It is slow on AROS's desktop for now; sound
+>   goes out on the Lakritz's audio pins but has not been listened to.
+>
+> In simulation each machine in gateware is the same as its reference model
+> at every instruction and every frame. Expect things that crash or
+> misbehave, and please report them with the board, the monitor and what
+> happened ([docs/status.md](docs/status.md)).
 
 ![EmuTOS on the ST model](docs/img/st-emutos-window.png)
+![AROS's Workbook on the A500 model](docs/img/aros-workbook-model.png)
 
 ## Firmware and operating systems
 
@@ -39,6 +42,8 @@ today; you bring your own copies (your own machine's ROM, or AmigaOS
 your card.
 
 ## On a Lakritz
+
+The Atari ST:
 
 1. `make emutos` (or put EmuTOS's own 192 KB US image at
    `build/emutos/etos192us.img`), `make st-disk`, `make bit-st-lakritz`.
@@ -52,6 +57,21 @@ your card.
 The picture is sent in 640 x 480's shape at 60 Hz and 720 x 576's at 50
 Hz, the ST's border around it ([docs/display.md](docs/display.md)). What
 has been seen on a board: [docs/board.md](docs/board.md#on-the-board).
+
+The Amiga 500 (with AROS: [docs/amiga.md](docs/amiga.md#aross-rom)):
+
+1. `make bit-amiga-lakritz`; AROS's ROMs and boot floppy from a nightly
+   (`sh tools/aros/from-iso.sh ...-amiga-m68k-boot-iso.zip`,
+   `sh tools/aros/from-floppy.sh ...-amiga-m68k-boot-floppy.lha`).
+2. A FAT16 or FAT32 card (big enough for the ISO, if you put it on) with,
+   in `\SYS\MACH68\AMIGA`: `KICK.ROM` (`aros-rom.bin`, or your own
+   Kickstart), `EXT.ROM` (`aros-ext.bin`), `DF0.ADF` (AROS's boot floppy, or
+   any floppy image); optionally `CD0.ISO` (the AROS Live CD,
+   `aros-amiga-m68k.iso`, 451,807,232 bytes) and `CONFIG.TXT` (`chip 2048`
+   for the Live CD; `chip 512|1024|2048`, `slow 0|512`).
+3. Load `build/lakritz/mach68-amiga-lakritz.bit` as above; a monitor on the
+   DVI port, a USB keyboard and mouse (no hubs). The picture is 720 x 576
+   at 50 Hz.
 
 ## Trying what there is
 
