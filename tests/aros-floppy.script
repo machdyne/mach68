@@ -1,0 +1,27 @@
+# mach68 -- AROS's ROM in the A500 model with AROS's boot floppy in DF0: it boots from the disk (disk DMA,
+# MFM, the drive's lines), opens its shell, and the floppy's startup asks for the AROS Live CD; the mouse
+# (sprite pointer, JOY0DAT, the left button on CIA A) presses Cancel, and the startup goes on to Workbook,
+# AROS's Workbench (hires x, line y on the model's picture).
+1500 expect 500 143 6688bb
+1500 expect 500 58 000000
+2600 mouse 40 40 0
+2601 mouse 40 40 0
+2602 mouse 40 40 0
+2603 mouse 40 24 0
+2604 mouse 40 0 0
+2605 mouse 40 0 0
+2606 mouse 40 0 0
+2607 mouse 40 0 0
+2608 mouse 40 0 0
+2609 mouse 40 0 0
+2610 mouse 40 0 0
+2611 mouse 40 0 0
+2612 mouse 14 0 0
+2618 mouse 0 0 1
+2623 mouse 0 0 0
+# Workbook: its title bar (white, its text black), its line under it, the RAM disk's icon
+3300 expect 700 46 eeeeee
+3300 expect 500 58 000000
+3300 expect 276 60 6688bb
+3300 expect 600 200 999999
+3300 shot build/aros-workbook.ppm

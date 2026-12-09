@@ -11,6 +11,9 @@ help:
 	@echo "make check-st     mach68's ST test ROM in the ST model: every check green"
 	@echo "make emutos       build EmuTOS from its source (needs an m68k-elf gcc: tools/emutos/build-toolchain.sh)"
 	@echo "make check-emutos EmuTOS boots to its desktop in the ST model and opens drive A with the mouse"
+	@echo "make check-amiga   the Amiga test ROM in the A500 model"
+	@echo "make check-aros-floppy  AROS boots from its boot floppy in the A500 model"
+	@echo "make check-aros    AROS's ROM in the A500 model, to its boot screen (needs build/aros/: docs/amiga.md)"
 	@echo "make st-disk      build/test.st, a 720 KB disk with tests/st/README.TXT on it"
 	@echo "make check-rtl-m68  the gateware 68000 (Verilator) against the single-step tests"
 	@echo "make check-st-rtl   the ST test ROM with the gateware 68000, in lockstep with the model"
@@ -18,14 +21,17 @@ help:
 	@echo "make check-st-vl    the ST test ROM on the whole ST in gateware, in lockstep with the model"
 	@echo "make check-emutos-vl  EmuTOS on the whole ST in gateware, in lockstep with the model (long)"
 	@echo "make synth-st     the whole ST in gateware through yosys and nextpnr for the 25F: size and speed"
+	@echo "make synth-amiga  the gateware Amiga with its SDRAM controller through yosys and nextpnr for the 25F: size and speed"
 	@echo "make synth-m68    the gateware 68000 alone through yosys and nextpnr for the 25F: size and speed"
 	@echo "make firmware     the I/O processor's firmware for the ST (needs clang and ld.lld for RISC-V)"
 	@echo "make check-board  the ST as a system from power-on: the firmware loads EmuTOS from a card image, the desktop comes up (long)"
 	@echo "make bit-st-lakritz  the bitstream for the Lakritz (runs EmuTOS on a board)"
+	@echo "make bit-amiga-lakritz  the Amiga's (A500) bitstream for the Lakritz"
+	@echo "make check-amiga-board  the Amiga as a system from power-on: AROS's ROMs from a card image to its boot screen (long)"
 	@echo "make bit-st-ml2   the bitstream for the Mozart ML2, memory in DDR3 (not yet run on a board)"
 	@echo "make check-st-vld the ST with its memory in DDR3, in lockstep with the model (slow)"
 
-check: check-docs check-model check-misc check-st
+check: check-docs check-model check-misc check-st check-amiga
 	@echo "all passed"
 
 check-docs:
@@ -59,6 +65,23 @@ build/roms/sttest.img: roms/st/sttest.S
 	@mkdir -p build/roms
 	$(AS68) -m68000 -o build/roms/sttest.o $<
 	$(LD68) -e 0xfc0000 -Ttext=0xfc0000 --oformat binary -o $@ build/roms/sttest.o
+AMIGA_SRC := model/amiga.c model/amiga_cia.c model/amiga_disk.c model/amiga_ide.c model/atapi.c model/m68.c
+AMIGA_HDR := model/amiga.h model/atapi.h model/m68.h
+build/amiga_run: sim/amiga_run.c $(AMIGA_SRC) $(AMIGA_HDR)
+	@mkdir -p build
+	$(CC) $(CFLAGS) -o $@ sim/amiga_run.c $(AMIGA_SRC)
+build/roms/atest.img: roms/amiga/atest.S
+	@mkdir -p build/roms
+	$(AS68) -m68000 -o build/roms/atest.o $<
+	$(LD68) -e 0xfc0000 -Ttext=0xfc0000 --oformat binary -o $@ build/roms/atest.o
+check-amiga: build/amiga_run build/roms/atest.img
+	./build/amiga_run -r build/roms/atest.img -n 150 -s tests/atest.script
+check-aros: build/amiga_run
+	@test -f build/aros/aros-rom.bin || { echo "no AROS ROM: build/aros/aros-rom.bin and aros-ext.bin (docs/amiga.md)"; exit 1; }
+	./build/amiga_run -r build/aros/aros-rom.bin -x build/aros/aros-ext.bin -n 700 -s tests/aros.script
+check-aros-floppy: build/amiga_run
+	@test -f build/aros/bootdisk-amiga-m68k.adf || { echo "no AROS boot floppy: build/aros/bootdisk-amiga-m68k.adf (docs/amiga.md)"; exit 1; }
+	./build/amiga_run -r build/aros/aros-rom.bin -x build/aros/aros-ext.bin -a build/aros/bootdisk-amiga-m68k.adf -n 3300 -s tests/aros-floppy.script
 check-st: build/st_run build/roms/sttest.img
 	./build/st_run -r build/roms/sttest.img -n 400 -s tests/sttest.script
 st-disk: build/test.st
@@ -70,6 +93,34 @@ check-emutos: build/st_run build/test.st
 	@test -f build/emutos/etos192us.img || { echo "no EmuTOS: make emutos"; exit 1; }
 	python3 tools/mkstdisk.py build/test.st tests/st/README.TXT
 	./build/st_run -r build/emutos/etos192us.img -a build/test.st -n 1250 -s tests/emutos.script
+# ---- the Amiga in gateware (Verilator), in lockstep with the model ----
+RTL_AMIGA := rtl/amiga/amiga.v rtl/amiga/amiga_cia.v rtl/amiga/amiga_ide.v
+RTL_AMIGA_SYS := $(RTL_AMIGA) rtl/amiga/amiga_mem.v rtl/amiga/amiga_disp.v rtl/amiga/amiga_sys.v
+AMIGA_OBJ := $(patsubst model/%.c,build/obj/%.o,$(AMIGA_SRC))
+build/obj/amiga%.o: model/amiga%.c $(AMIGA_HDR)
+	@mkdir -p build/obj
+	$(CC) $(CFLAGS) -c -o $@ $<
+build/amiga_vl: $(RTL_M68) $(UCODE) $(RTL_AMIGA) sim/amiga_vl.cpp $(AMIGA_OBJ)
+	@mkdir -p build/vl_amiga; rm -f build/vl_amiga/amiga_vl
+	$(VERILATOR) -Irtl/cpu/m68 --cc --exe --build -O3 --public-flat-rw -Wno-fatal -Wno-WIDTH -Wno-BLKSEQ --top-module amiga -CFLAGS -O2 -j 8 \
+		-Mdir build/vl_amiga -o amiga_vl $(abspath $(RTL_AMIGA) $(RTL_M68) sim/amiga_vl.cpp) -LDFLAGS "$(abspath $(AMIGA_OBJ))" > build/vl_amiga.log 2>&1 || { grep -E "%Error" build/vl_amiga.log | head -20; exit 1; }
+	cp build/vl_amiga/amiga_vl $@
+# ... with its memory in SDRAM (rtl/amiga/amiga_sys.v, sim/sdram_model.h)
+build/amiga_svl: $(RTL_M68) $(UCODE) $(RTL_AMIGA_SYS) sim/amiga_vl.cpp sim/sdram_model.h $(AMIGA_OBJ)
+	@mkdir -p build/vl_amigas; rm -f build/vl_amigas/amiga_svl
+	$(VERILATOR) -Irtl/cpu/m68 --cc --exe --build -O3 --public-flat-rw -Wno-fatal -Wno-WIDTH -Wno-BLKSEQ --top-module amiga_sys -CFLAGS "-O2 -DAMIGA_SYS" -j 8 \
+		-Mdir build/vl_amigas -o amiga_svl $(abspath $(RTL_AMIGA_SYS) $(RTL_M68) sim/amiga_vl.cpp) -LDFLAGS "$(abspath $(AMIGA_OBJ))" > build/vl_amigas.log 2>&1 || { grep -E "%Error" build/vl_amigas.log | head -20; exit 1; }
+	cp build/vl_amigas/amiga_svl $@
+check-amiga-svl: build/amiga_svl build/roms/atest.img
+	./build/amiga_svl -r build/roms/atest.img -n 150 -s tests/atest.script
+check-amiga-vl: build/amiga_vl build/roms/atest.img
+	./build/amiga_vl -r build/roms/atest.img -n 150 -s tests/atest.script
+check-aros-vl: build/amiga_vl
+	@test -f build/aros/aros-rom.bin || { echo "no AROS ROM: build/aros/aros-rom.bin and aros-ext.bin (docs/amiga.md)"; exit 1; }
+	./build/amiga_vl -r build/aros/aros-rom.bin -x build/aros/aros-ext.bin -n 700 -s tests/aros.script
+check-aros-floppy-vl: build/amiga_vl
+	@test -f build/aros/bootdisk-amiga-m68k.adf || { echo "no AROS boot floppy: build/aros/bootdisk-amiga-m68k.adf (docs/amiga.md)"; exit 1; }
+	./build/amiga_vl -r build/aros/aros-rom.bin -x build/aros/aros-ext.bin -a build/aros/bootdisk-amiga-m68k.adf -n 3300 -s tests/aros-floppy.script
 
 # ---- the gateware 68000 (Verilator) ----
 RTL_M68 := rtl/cpu/m68/m68.v
@@ -136,6 +187,12 @@ synth-st: $(RTL_M68) $(UCODE) $(RTL_ST) tools/synth/st_pins.v
 	yosys -q -p "read_verilog -Irtl/cpu/m68 tools/synth/st_pins.v $(RTL_ST) $(RTL_M68); synth_ecp5 -top st_pins -json build/synth_st/st_pins.json; tee -o build/synth_st/st_pins.stat stat"
 	timeout 1200 nextpnr-ecp5 --25k --package CABGA256 --speed 6 --json build/synth_st/st_pins.json --freq 32 --seed 1 --timing-allow-fail 2> build/synth_st/nextpnr.log || echo "(nextpnr failed or did not finish in 20 minutes)"
 	@grep -E "TRELLIS_COMB|TRELLIS_FF|DP16KD|MULT18X18D|Max frequency" build/synth_st/nextpnr.log | tail -5
+# the gateware Amiga with its SDRAM controller, in a harness that folds its ports onto a few pins: size and speed
+synth-amiga: $(RTL_M68) $(UCODE) $(RTL_AMIGA_SYS) tools/synth/amiga_sys_pins.v tools/synth/amiga_sys_pins.lpf
+	@mkdir -p build/synth_amiga
+	yosys -q -p "read_verilog -Irtl/cpu/m68 tools/synth/amiga_sys_pins.v $(RTL_AMIGA_SYS) $(RTL_M68); synth_ecp5 -abc9 -top amiga_sys_pins -json build/synth_amiga/amiga_sys_pins.json; tee -o build/synth_amiga/amiga_sys_pins.stat stat"
+	timeout 1800 nextpnr-ecp5 --25k --package CABGA256 --speed 6 --json build/synth_amiga/amiga_sys_pins.json --lpf tools/synth/amiga_sys_pins.lpf --lpf-allow-unconstrained --seed 1 --timing-allow-fail 2> build/synth_amiga/nextpnr.log || echo "(nextpnr failed or did not finish in 30 minutes)"
+	@grep -E "TRELLIS_COMB|TRELLIS_FF|DP16KD|MULT18X18D|Max frequency" build/synth_amiga/nextpnr.log | tail -6
 check-emutos-rtl: build/st_rtl build/test.st
 	@test -f build/emutos/etos192us.img || { echo "no EmuTOS: make emutos"; exit 1; }
 	./build/st_rtl -r build/emutos/etos192us.img -a build/test.st -n 1250 -s tests/emutos.script
@@ -153,7 +210,11 @@ build/fw/st/iop.hex: $(FW_ST_SRC) $(wildcard shell/fw/*.h shell/fw/st_inc/*.h) m
 build/font8x8.hex: roms/common/font8x8.mem tools/mkfont.py
 	@mkdir -p build
 	python3 tools/mkfont.py $< $@
-firmware: build/fw/st/iop.hex build/font8x8.hex
+FW_AM_SRC := shell/fw/start.S shell/fw/amiga_main.c shell/fw/rt_rv32i.c shell/fw/sd.c shell/fw/fat.c shell/fw/lib.c shell/fw/usb.c shell/fw/hidpad.c model/atapi.c
+build/fw/amiga/iop.hex: $(FW_AM_SRC) $(wildcard shell/fw/*.h) model/atapi.h shell/fw/link.ld tools/bin2hex32.py tools/fwbuild.sh
+	@mkdir -p build/fw/amiga
+	sh tools/fwbuild.sh sdram:amiga $@ "$(FW_CC) $(FW_FLAGS)" "$(FW_LD)" "$(FW_OBJCOPY)" $(FW_AM_SRC)
+firmware: build/fw/st/iop.hex build/fw/amiga/iop.hex build/font8x8.hex
 
 # ---- the ST as a system on a board with SDRAM (boards/st/st_board.v), in Verilator: from the card to EmuTOS ----
 SHELL_RTL := shell/rtl/sh_iop68.v shell/rtl/sh_text.v shell/rtl/sh_usb.v shell/ext/mach86/m86_dvi.v \
@@ -174,6 +235,21 @@ check-board-ddr3: build/vboardd/st_board_tb build/card.img firmware
 	./build/vboardd/st_board_tb build/card.img -n 1000 -s tests/board.script
 build/card.img: build/emutos/etos192us.img build/test.st tools/mkfatimg.py
 	python3 tools/mkfatimg.py $@ -p MACH68 -d ST TOS.IMG=build/emutos/etos192us.img A.ST=build/test.st
+# the Amiga as a system on the Lakritz: from power-on with a card (AROS's ROMs, its boot floppy as DF0)
+AMIGA_BOARD_RTL := boards/amiga/amiga_board.v $(RTL_AMIGA_SYS) rtl/amiga/amiga_track.v shell/rtl/sh_iopam.v $(filter-out shell/rtl/sh_iop68.v,$(SHELL_RTL))
+build/amiga_card.img: tools/mkfatimg.py
+	@test -f build/aros/aros-rom.bin || { echo "no AROS ROM: build/aros/aros-rom.bin and aros-ext.bin (docs/amiga.md)"; exit 1; }
+	python3 tools/mkfatimg.py $@ -p MACH68 -d AMIGA KICK.ROM=build/aros/aros-rom.bin EXT.ROM=build/aros/aros-ext.bin
+build/amiga_card_df0.img: tools/mkfatimg.py
+	@test -f build/aros/bootdisk-amiga-m68k.adf || { echo "no AROS boot floppy: build/aros/bootdisk-amiga-m68k.adf (docs/amiga.md)"; exit 1; }
+	python3 tools/mkfatimg.py $@ -p MACH68 -d AMIGA KICK.ROM=build/aros/aros-rom.bin EXT.ROM=build/aros/aros-ext.bin DF0.ADF=build/aros/bootdisk-amiga-m68k.adf
+build/vamboard/amiga_board_tb: Makefile $(RTL_M68) $(UCODE) $(AMIGA_BOARD_RTL) sim/amiga_board_tb.cpp sim/sdram_model.h sim/sdcard_model.h build/fw/amiga/iop.hex build/font8x8.hex
+	@mkdir -p build/vamboard; rm -f build/vamboard/amiga_board_tb
+	verilator -Irtl/cpu/m68 --cc --exe --build -O3 --public-flat-rw -Wno-fatal -Wno-WIDTH -Wno-BLKSEQ -Wno-UNOPTFLAT -Wno-CASEOVERLAP -Wno-MULTIDRIVEN \
+		--top-module amiga_board -GUSB_HOST=0 -GSD_WAIT=11400 -GRCNT_BITS=4 -CFLAGS -O2 -j 8 \
+		-Mdir build/vamboard -o amiga_board_tb $(abspath $(AMIGA_BOARD_RTL) $(RTL_M68) sim/amiga_board_tb.cpp) > build/vamboard.log 2>&1 || { grep %Error build/vamboard.log | head -20; exit 1; }
+check-amiga-board: build/vamboard/amiga_board_tb build/amiga_card.img
+	./build/vamboard/amiga_board_tb build/amiga_card.img -n 700 -s tests/amiga-board.script
 check-board: build/vboard/st_board_tb build/card.img firmware
 	./build/vboard/st_board_tb build/card.img -n 1000 -s tests/board.script
 
@@ -189,6 +265,18 @@ bit-st-lakritz: $(RTL_M68) $(UCODE) $(BOARD_RTL) boards/st/top.v boards/st/st_cl
 	    --textcfg build/lakritz/st.config --timing-allow-fail -q -l build/lakritz/st.pnr.log
 	ecppack --compress build/lakritz/st.config build/lakritz/mach68-st-lakritz.bit
 	@grep -E "TRELLIS_COMB|TRELLIS_FF|DP16KD|MULT18X18D|EHXPLLL|Max frequency" build/lakritz/st.pnr.log | tail -9
+
+# ---- the Amiga's bitstream for the Lakritz (run on a board: docs/amiga.md, docs/status.md) ----
+# abc9's delay target (ps), about two thirds of the memory's clock period (56.7 MHz). Left to itself abc9 makes every path as fast as it can and
+# copies logic to do it (the Amiga's chips were 15% bigger so).
+ABC9_D ?= 12000
+bit-amiga-lakritz: $(RTL_M68) $(UCODE) $(AMIGA_BOARD_RTL) boards/amiga/top_lakritz.v boards/amiga/amiga_clk_lakritz.v shell/rtl/sh_hid2.v $(HID_RTL) boards/lakritz.lpf build/fw/amiga/iop.hex build/font8x8.hex
+	@mkdir -p build/lakritz
+	yosys -q -l build/lakritz/amiga.yosys.log -p "read_verilog -Irtl/cpu/m68 boards/amiga/top_lakritz.v boards/amiga/amiga_clk_lakritz.v shell/rtl/sh_hid2.v $(HID_RTL) $(AMIGA_BOARD_RTL) $(RTL_M68); scratchpad -set abc9.D $(ABC9_D); synth_ecp5 -abc9 -top top -json build/lakritz/amiga.json"
+	$(NEXTPNR) --25k --package CABGA256 --speed 6 --seed $(SEED) --lpf boards/lakritz.lpf --json build/lakritz/amiga.json \
+	    --textcfg build/lakritz/amiga.config --timing-allow-fail -q -l build/lakritz/amiga.pnr.log
+	ecppack --compress build/lakritz/amiga.config build/lakritz/mach68-amiga-lakritz.bit
+	@grep -E "TRELLIS_COMB|TRELLIS_FF|DP16KD|MULT18X18D|EHXPLLL|Max frequency" build/lakritz/amiga.pnr.log | tail -9
 
 # ---- the display test (a test card in the timings to come: docs/display.md) ----
 bit-disptest-lakritz: boards/disptest/disptest.v boards/disptest/top_lakritz.v boards/st/st_clk_lakritz.v shell/ext/mach86/m86_dvi.v boards/lakritz.lpf
@@ -211,4 +299,4 @@ bit-st-ml2: $(RTL_M68) $(UCODE) $(BOARD_RTL) $(ML2_RTL) boards/mozart_ml2.lpf fi
 	ecppack --compress build/ml2/st.config build/ml2/mach68-st-ml2.bit
 	@grep -E "TRELLIS_COMB|TRELLIS_FF|DP16KD|MULT18X18D|EHXPLLL|Max frequency" build/ml2/st.pnr.log | tail -12
 
-.PHONY: bit-disptest-lakritz firmware check-board check-board-ddr3 bit-st-lakritz bit-st-ml2 check-st-vld check-emutos-vld help check check-docs vectors check-model check-misc check-st emutos check-emutos st-disk check-rtl-m68 check-st-rtl check-emutos-rtl synth-m68 check-st-vl check-emutos-vl synth-st
+.PHONY: bit-amiga-lakritz check-amiga-board check-amiga check-aros check-aros-floppy check-amiga-svl check-amiga-vl check-aros-vl check-aros-floppy-vl bit-disptest-lakritz firmware check-board check-board-ddr3 bit-st-lakritz bit-st-ml2 check-st-vld check-emutos-vld help check check-docs vectors check-model check-misc check-st emutos check-emutos st-disk check-rtl-m68 check-st-rtl check-emutos-rtl synth-m68 check-st-vl check-emutos-vl synth-st synth-amiga

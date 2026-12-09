@@ -1,0 +1,7 @@
+# mach68 -- AROS's Kickstart replacement (aros-rom.bin, aros-ext.bin) in the A500 model: its boot screen,
+# "waiting for bootable media", with its logo (white) on black; the model's picture is one field of AROS's
+# interlaced hires screen (hires x, line y).
+700 expect 350 194 ffffff
+700 expect 342 211 ffffff
+700 expect 100 100 000000
+700 shot build/aros-boot.ppm

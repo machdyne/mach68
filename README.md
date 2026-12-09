@@ -13,13 +13,19 @@ Sister project of [mach65](https://github.com/machdyne/mach65),
 [Kakao](https://github.com/machdyne/kakao), and built on mach65's shell.
 
 > **Status: experimental.** mach68 is new. The Atari ST is the only
-> machine so far. It has run on a board: on a Lakritz it loads EmuTOS
-> from an SD card and reaches the desktop on a monitor. In simulation the
-> whole machine in gateware is the same as its reference model at every
+> machine so far. It has run on a board: on a Lakritz it loads EmuTOS from
+> an SD card and reaches the desktop on a monitor. In simulation the whole
+> machine in gateware is the same as its reference model at every
 > instruction and every frame. The keyboard, the mouse and the floppy are
-> not yet tried on the board, the Mozart ML2 (DDR3) build has not run on
-> a board, and the Amiga is not started. Expect things that crash or misbehave, and please report them
-> with the board, the monitor and what happened ([docs/status.md](docs/status.md)).
+> not yet tried on the board, and the Mozart ML2 (DDR3) build has not run on a
+> board. The Amiga 500 ([docs/amiga.md](docs/amiga.md)) is in gateware, the
+> same as its model at every instruction. On a Lakritz it boots AROS from its
+> floppy to Workbook with a USB mouse and keyboard, runs the demo ORDO, and
+> with the AROS Live CD as an ISO on the card (an A600-style IDE CD-ROM drive)
+> loads AROS's commands and programs from the CD. Sound goes out on the
+> Lakritz's audio pins (not yet listened to). Expect things that crash or misbehave, and
+> please report them with the board, the monitor and what happened
+> ([docs/status.md](docs/status.md)).
 
 ![EmuTOS on the ST model](docs/img/st-emutos-window.png)
 
@@ -54,6 +60,14 @@ make vectors        # the single-step tests, 182 MB, into build/
 make check          # documents, the 68000 model against the tests, the ST test ROM
 make emutos         # EmuTOS from its source (needs an m68k-elf gcc: docs/st.md)
 make check-emutos   # EmuTOS boots in the ST model; the mouse opens drive A
+make check-amiga    # the Amiga test ROM in the A500 model (started: docs/amiga.md)
+make check-aros     # AROS's ROM in the A500 model, to its boot screen (its ROM: docs/amiga.md)
+make check-aros-floppy  # AROS boots from its floppy in the A500 model, to Workbook
+make check-amiga-vl  # the A500 in gateware, in lockstep with the model (needs Verilator)
+make check-amiga-svl # ... with its memory in SDRAM and its display
+make check-amiga-board  # the A500 as a system from power-on: AROS's ROMs from a card image (long)
+make bit-amiga-lakritz  # the A500's bitstream for the Lakritz
+python3 tools/mkadf.py out.adf -n NAME -b path=file ...   # an Amiga floppy from files, our own boot block
 make check-rtl-m68  # the gateware 68000 against the tests (needs Verilator)
 make check-emutos-rtl  # EmuTOS with the gateware 68000, in lockstep with the model
 make synth-m68      # the gateware 68000's size and speed on the 25F

@@ -1,0 +1,17 @@
+# mach68 -- the Amiga test ROM (roms/amiga/atest.S) in the Amiga model: every result square green, then the blue one.
+# A square n is at lores x = 16 + 24n, y = 160..175 of the picture (DIWSTRT $2C81); on the model's picture (hires
+# pixels of whole lines) its middle is at (2 * ($81 + 24 + 24n), $2C + 168) = (306 + 48n, 212).
+150 expect 306 212 00ff00
+150 expect 354 212 00ff00
+150 expect 402 212 00ff00
+150 expect 450 212 00ff00
+150 expect 498 212 00ff00
+150 expect 546 212 00ff00
+150 expect 594 212 00ff00
+150 expect 642 212 00ff00
+150 expect 690 212 00ff00
+150 expect 738 212 0000ff
+# the copper's background: dark grey above the picture, black in it, dark blue below
+150 expect 450 20 222222
+150 expect 450 100 000000
+150 expect 450 280 000066

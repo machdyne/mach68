@@ -1,0 +1,8 @@
+# mach68 -- the Amiga as a system on the Lakritz (sim/amiga_board_tb.cpp): from power-on, the firmware loads
+# AROS's ROMs from the card; AROS's boot screen, "waiting for bootable media", on the display (the model's
+# picture's places: hires x, line y; shown at column x - 218, rows 2 (y - 28)): its logo (white), the
+# black around it.
+700 expect 350 194 ffffff
+700 expect 342 211 ffffff
+700 expect 300 100 000000
+700 shot build/aros-board.ppm

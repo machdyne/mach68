@@ -12,7 +12,176 @@ Machdyne project.
 | 1 | the 68000 | **model done**. **Gateware done in simulation**: microcoded; all 317,500 single-step tests pass, and it runs the test ROM and EmuTOS in lockstep with the model; 37% of a 25F, 34.6 MHz of the 32 needed. Still to come: the E clock in the processor and bus arbitration (BR/BG, for the Amiga) |
 | 2 | the ST in simulation | **done**: the whole ST in gateware (`rtl/st`) boots EmuTOS to its desktop in Verilator, in colour and monochrome, the same as the model at every instruction and every frame; 71% of the 25F at 35-36 MHz. The PSG's sound, ACSI and the DMA's real bus cycles remain |
 | 3 | the shell and the ST on both boards | **The Lakritz has run on a board**: from power-on, EmuTOS loaded from the card to its desktop on a monitor (round 8's bitstream, 2026-12-08); the display reworked after for that monitor (rounds 9 and 10: [display.md](display.md); round 10 not yet tried on the board); [board.md](board.md#on-the-board). In simulation: RAM and ROM in SDRAM; the display at 7/8 of the ST's clock in standard modes' shapes; the I/O processor's firmware loads EmuTOS from a card and serves the floppy, and EmuTOS reaches its desktop from power-on in Verilator ([board.md](board.md)); the bitstream fits the 25F (92%) and meets 32 MHz (round 10: 34.0 MHz). **Mozart ML2 (DDR3) done in simulation** (round 8): the memory in DDR3 through Zeitlos's PHY at exactly twice the ST's clock, in lockstep with the model, and EmuTOS's desktop from power-on; its design places and routes on the 45F (77%) and meets its clocks, but this nextpnr crashes writing it (a newer one is needed). Still to come: the ML2 on a board, keyboard, mouse and floppy checked on the Lakritz, keyboard and mouse checked in simulation, a menu |
-| 4 onward | | not started |
+| 5 | the Amiga | **the A500 in gateware, run on the Lakritz** (rounds 11 to 15): the model passes our test ROM and boots AROS from its floppy to Workbook; the gateware (`rtl/amiga`) runs the test ROM and AROS (to Workbook from its floppy, and with the Live CD) in lockstep with it, every step, picture and CCK the same. **On the Lakritz** (2026-12-09): AROS boots from its floppy to Workbook on a monitor with a USB mouse and keyboard (round 13's bitstream); ORDO, an MIT-licensed demo, runs with Paula's audio and 1 MB of chip RAM (round 14's); with `CD0.ISO` on the card the AROS Live CD mounts on the Gayle IDE CD-ROM drive and AROS runs its commands and programs from it, with 2 MB of chip RAM (round 15's). Still to come: sound heard (it goes out on the audio pins), room on the 25F (98% now), Fast RAM, interlace on the display, the A600 as a model |
+| 4, 6 onward | | not started |
+
+## Round 15 (2026-12-09): the AROS Live CD, sound out, room on the 25F
+
+- **Room** (the Lakritz build 97% to 92% before this round's additions):
+  abc9's delay target set to the clock the logic needs (`ABC9_D`, 12 ns:
+  left to itself abc9 copied logic to make every path as fast as it could,
+  the chips 15% bigger so); Denise's colour looked up a CLK after the
+  colour's number (else synthesis copied the whole pixel into the 32-way
+  choice); the DMA's words for registers (BPLxDAT, SPRxPOS/CTL/DATA/DATB,
+  AUDxDAT) on the register bus, as Agnus puts them, so each register has
+  one writer. The chips 9,223 to 7,431 LUTs. All in lockstep: the test ROM
+  at every CCK, AROS's boot screen (700 frames).
+- **The CD-ROM drive** ([amiga.md](amiga.md#audio-settings-and-a-demo-round-14)):
+  the A600's Gayle IDE port with an ATAPI drive, a setting, on when
+  `CD0.ISO` is on the card. The model's (`model/amiga_ide.c`) and the
+  gateware's (`rtl/amiga/amiga_ide.v`) ATA side step for step; the answers
+  (`model/atapi.c`) one file for the model and the I/O processor. In the
+  model, AROS boots from its floppy, finds the Live CD (no requester) and
+  Workbook shows its icon (with 2 MB of chip RAM: at 1 MB the desktop's
+  posixc.library does not load). In lockstep, the floppy and the CD: 1,300
+  frames (23,491,428 steps), the same throughout; it found the drive's word
+  count one bit short for a 2,048-byte sector at frame 302 first.
+- **Sound out**: the channels mixed as the A500 does (0 and 3 left, 1 and 2
+  right) and a sigma-delta stream on the Lakritz's two sound pins.
+- **Size**: 23,871 of 24,288 logic cells (98%) with the drive and sound; the
+  master clock 32.0 MHz after routing for the 28.36 needed. The 25F is full:
+  anything more on it needs room made first.
+- **On the board** (2026-12-09): ORDO ran (round 14's bitstream), as slowly
+  as its author's video shows: it is meant to; the Live CD (this round's):
+  AROS found the drive and the disc, made the CD its system disk and ran its
+  commands from it. A first try failed with "file is not executable": the
+  card's 63 MB file system had cut `CD0.ISO` short at 44 MB; on the card
+  remade to its full 30 GB, it loads. The firmware's FAT code was checked on
+  a FAT32 volume with 32 KB clusters (4,000 sectors of the ISO, in order,
+  backwards and at random, all right).
+
+## Round 14 (2026-12-09): the Lakritz, audio, a demo
+
+- **On the board**: round 13's bitstream on the Lakritz boots AROS from
+  its floppy to Workbook; mouse (both buttons) and keyboard work; the
+  picture sat low and to the right (the display showed from x 150 and line
+  25, 757 across, and the monitor took it as 720 x 576 and cropped the
+  right). **Display** (`rtl/amiga/amiga_disp.v`): now 720 across from x 218
+  and from line 28, a standard display window in the middle; the monitor
+  scales 720 x 576 to its panel (with no EDID wires on the Lakritz, the
+  board cannot know the panel's shape).
+- **Paula's audio** (model and gateware): four channels, their DMA slots,
+  the HRM's state machine, the interrupts
+  ([amiga.md](amiga.md#audio-settings-and-a-demo-round-14)); the test ROM's
+  square 8 checks it; lockstep at every CCK with the channels' state
+  compared (`AMIGA_VL_CCK`), 150 frames the same throughout, also in SDRAM.
+  Sound does not go out yet.
+- **`CONFIG.TXT`** on the card: chip RAM 512 KB, 1 MB or 2 MB, slow RAM on
+  or off. **`tools/mkadf.py`**: floppies from files, our own boot block.
+- **A demo**: ORDO (Steffest, MIT) runs on AROS in the model with 1 MB of
+  chip RAM, music through the audio channels. Mandarine's *System:
+  Zoetrope* (MIT) finds an AROS bug (graphics: `GfxLookUp()`'s NULL used,
+  traced; [amiga.md](amiga.md#audio-settings-and-a-demo-round-14)).
+- **Benches**: `amiga_run -T F N` (a trace after frame F), `AMIGA_SERIAL`
+  (AROS's serial log), `AMIGA_WATCH`, `AMIGA_DUMP`.
+- **Size**: the Lakritz build is 23,654 of 24,288 logic cells (97%), the
+  master clock 34.2 MHz for 28.36; the pointers' register file is now
+  needed before anything else goes in.
+
+## Round 13 (2026-12-08): the A500 in gateware
+
+- **`rtl/amiga/amiga.v`** (new): the model's A500 in gateware, clock for
+  clock ([amiga.md](amiga.md#the-a500-in-gateware-round-13)): the 68000,
+  Agnus (beam, slots, copper, bitplanes, sprite and disk DMA, the
+  blitter), Denise, Paula's interrupts and disk DMA, the two 8520s
+  (`rtl/amiga/amiga_cia.v`), DF0's lines, the keyboard's queue, the mouse.
+  CLK is the master clock (28.375 MHz); a CCK is eight CLKs, the model's
+  `cck()` done at the edge that ends them, the 68000's access and
+  Denise's copy of her registers at the next, the coming slot's read sent
+  to memory the one after.
+- **`rtl/amiga/amiga_mem.v`** (new): the SDRAM at twice CLK with a fixed
+  schedule in each CCK's 16 clocks, a bank for each kind of memory;
+  **`rtl/amiga/amiga_sys.v`** (new): the machine with it, started in step
+  with it; **`rtl/amiga/amiga_disp.v`** (new): the display, the master
+  clock as pixel clock, a line doubled, 720 x 576's shape at 50 Hz.
+- **`sim/amiga_vl.cpp`** (new): the gateware in lockstep with the model
+  (`make check-amiga-vl`; with the SDRAM model, `make check-amiga-svl`;
+  AROS, `make check-aros-vl`); `AMIGA_VL_CCK` compares the chips' state at
+  every CCK. The model gained a hook for it (`cck_hook`). Results: the test
+  ROM, 150 frames (1,797,984 steps) the same throughout, also in SDRAM (no
+  error against the part's times; refreshes at most 9.3 us apart) and on
+  the display (every shown row); AROS to its boot screen, 700 frames
+  (13,136,935 steps) the same at every step, picture and CCK; **AROS from
+  its boot floppy to Workbook**, 3,300 frames (78,705,188 steps: the disk's
+  DMA, the drive, sprites, the mouse) the same at every step and picture.
+- **The model** (found by the lockstep): a 68000 shut out by a long blit
+  with BLTPRI gave up waiting after 100,000 clocks and read anyway; it
+  now waits as long as the blit lasts.
+- **The bench** (found on the way): a step of the 68000 can take in two
+  frames' ends, or run on well into the next frame (that same blit), so the
+  model's picture is now taken at the CCK that ends its frame, and the two
+  pictures are matched by the frames' own numbers.
+- **On a board** ([amiga.md](amiga.md#the-a500-in-gateware-round-13)):
+  `boards/amiga/amiga_board.v` (the machine, DF0's track buffer
+  `rtl/amiga/amiga_track.v`, the I/O processor `shell/rtl/sh_iopam.v`, the
+  text, DVI, USB), `boards/amiga/top_lakritz.v` and its one PLL
+  (`boards/amiga/amiga_clk_lakritz.v`), the firmware
+  `shell/fw/amiga_main.c` (the ROMs and DF0.ADF from the card, the track
+  buffer kept in MFM, USB keys as raw key codes, the mouse); `make
+  bit-amiga-lakritz`; `make check-amiga-board` (`sim/amiga_board_tb.cpp`,
+  from power-on with a card image). In Verilator the firmware loads AROS's
+  ROMs and lets the machine go 3.2 s after power-on (5.9 s with the floppy
+  too: the card is read at about 330 KB/s), the display holds its shape
+  (626 lines of 908 clocks), and the SDRAM keeps its times; AROS's boot
+  screen comes up on the display's pins (`make check-amiga-board`, 17 s of
+  board time).
+- **Size and speed**: with yosys's usual mapping the machine and its SDRAM
+  controller were 21,886 of the 25F's 24,288 logic cells (90%), too many
+  beside a shell; with `-abc9` (now used for the Amiga's builds) 18,174
+  (74%), 35.3 MHz. **The whole Lakritz build** (`make bit-amiga-lakritz`,
+  seed 1): 22,545 cells (92%), 7,181 flip-flops, 51 of 56 block RAMs, one
+  PLL; after routing the master clock reaches 35.5 MHz for the 28.36
+  needed, the SDRAM's side 116 MHz for 56.7. USB is the small HID hosts
+  (no hubs) on the 25F for now.
+- **Found on the board's way**: DF0's track buffer had a read and a write
+  address on the machine's side, which yosys cannot put in block RAM (it
+  made 131,072 flip-flops of it); it is now one write port and one read
+  port, the I/O processor using them only while the head is kept off the
+  buffer. The refreshes fell short in AROS's hires screen (127,900 a
+  second for 128,000): a CCK without a slot read now has a second refresh
+  slot. Interlaced pictures (AROS's boot screen) give fields of 624 and
+  626 display lines; whether monitors take that is to be seen.
+
+## Round 12 (2026-12-08): AROS boots from its floppy in the A500 model
+
+- **The floppy** (`model/amiga_disk.c`): DF0's lines on the CIAs, the
+  index, Paula's disk DMA (sync, WORDSYNC, reading and writing), .ADF to
+  AmigaDOS's MFM tracks and back (every track of AROS's floppy survives
+  the round trip).
+- **Sprites, the keyboard, the mouse** in the model.
+- **AROS from its floppy** (`make check-aros-floppy`): from AROS's nightly
+  boot floppy (the user's download) it boots, runs its startup, and with the
+  requester for the Live CD cancelled by the mouse, reaches Workbook,
+  AROS's Workbench. Found: the keyboard must wait for the end of the
+  68000's handshake.
+- `tools/aros/from-floppy.sh`.
+
+## Round 11 (2026-12-08): the Amiga's plan; the A500 model begins
+
+- **Decided with the user** ([amiga.md](amiga.md)): every mach68 machine on
+  five boards (Lakritz, Konfekt, Mozart with Sechzig ML0, ML1, ML2); the
+  A500 and A600 on the 25F boards, the A1200 (and the A4000 later) on the
+  45F ones; one ECS chipset with an OCS setting; the model a setting of one
+  design; exact first, our own accelerators after; Zeitlos's hub-capable
+  USB on every board, the shell slimmed for all of them; place-and-route
+  for the Lakritz and the Mozart ML2 only while those are the boards tried.
+- **The A500 model** (`model/amiga.c`, `model/amiga_cia.c`,
+  `sim/amiga_run.c`): the memory map and the ROM overlay, the chip bus's
+  slots, the beam, the copper, bitplanes (lores, hires, scrolling, extra
+  half-brite, the window), the interrupts, both 8520 CIAs.
+- **Our test ROM** (`roms/amiga/atest.S`, `make check-amiga`, now part of
+  `make check`): eight checks, all pass (chip RAM, the overlay, a CIA
+  one-shot timer, VERTB against CIA A's event counter, the beam, a copper
+  MOVE, CIA B's count of 313 lines a frame, a CIA interrupt at level 2).
+- **The blitter** (area and line modes, fills) and the extended ROM at
+  $E00000.
+- **AROS boots in the model** (`make check-aros`): AROS's nightly ROM of
+  2026-12-07 (from its boot CD, the user's download; `tools/aros/from-iso.sh`)
+  reaches its "waiting for bootable media" screen. Found on the way: the
+  hires bitplane fetch ends a block late (fetch windows are eight CCKs in
+  hires too). AROS's ROM is not built from source here: its build makes its
+  own compiler from GNU's sources, which this session cannot reach
+  (`tools/aros/build.sh` has the way).
 
 ## Round 10 (2026-12-08): the display in standard modes, filled
 
