@@ -6,7 +6,7 @@
  * -a an .ADF in DF0 (written back to it when the machine wrote it, with -W)
  * -i an ISO image in an ATAPI CD-ROM drive on a Gayle IDE port (the A600's)
  * -c chip RAM in KB (512, 1024, 2048)
- * -w slow RAM in KB (0, 512)   -e ECS (not the OCS setting)   -N NTSC
+ * -w slow RAM in KB (0, 512, 1024, 1536)   -f Fast RAM in KB (0, 4096: a Zorro II board)   -e ECS (not the OCS setting)   -N NTSC
  * -n frames to run   -o picture of the last frame (PPM: every hires pixel of every line, 908 x 313)
  * -s a script, one action a line, at a frame:
  *        <frame> shot <file.ppm>
@@ -62,6 +62,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (!strcmp(argv[i], "-t") && i + 1 < argc) trace = atol(argv[++i]);
         else if (!strcmp(argv[i], "-i") && i + 1 < argc) { iso = argv[++i]; cfg.ide = 1; }
+        else if (!strcmp(argv[i], "-f") && i + 1 < argc) cfg.fast_kb = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-T") && i + 2 < argc) { trace_at = atol(argv[++i]); trace_n = atol(argv[++i]); }
         else { fprintf(stderr, "usage: see the comment at the top of sim/amiga_run.c\n"); return 2; }
     }
@@ -122,6 +123,9 @@ int main(int argc, char **argv)
         if (verbose && fr % 50 == 0)
             printf("%3lds: pc %06x sr %04x, %llu instructions, copper moves %llu, dmacon %04x intena %04x intreq %04x\n", fr / 50,
                    am.cpu.au - 4, am.cpu.sr, (unsigned long long)am.instructions, (unsigned long long)am.copper_moves, am.dmacon, am.intena, am.intreq);
+        if (getenv("AMIGA_SPRLOG") && fr >= atol(getenv("AMIGA_SPRLOG")))     /* AMIGA_SPRLOG=F: sprite 0 (the pointer) each frame from F */
+        {   uint32_t pt = ((uint32_t)am.custom[0x120 >> 1] << 16 | am.custom[0x122 >> 1]) & 0x1ffffe;
+            printf("%5ld: sprite 0 at %06x: pos %02x%02x ctl %02x%02x  mouse %d,%d\n", fr, pt, am.chip[pt], am.chip[pt + 1], am.chip[pt + 2], am.chip[pt + 3], am.mouse_x, am.mouse_y); }
         if (getenv("AMIGA_PROF") && fr >= atol(getenv("AMIGA_PROF")) && fr % 50 == 0) {   /* AMIGA_PROF=F: where a second goes, from frame F */
             static uint64_t i0, c0, b0, p0, k0, w0;
             printf("%5ld: %6.0fk instr/s  slots/s: cpu %6.0fk blitter %6.0fk bitplanes %6.0fk copper %5.0fk  of 3547k; blits %llu\n", fr,

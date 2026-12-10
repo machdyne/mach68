@@ -48,7 +48,7 @@ module top (
     wire [1:0]  t_r, t_g, t_b, t_c;
     wire [15:0] m_dq_o, m_dq_i;
     wire        m_dq_oe;
-    amiga_board #(.CLK_HZ(28363636), .CPU_HZ(7090909), .USB_HOST(2)) sys (
+    amiga_board #(.CLK_HZ(28363636), .CPU_HZ(7090909), .USB_HOST(2), .FAST(0)) sys (
         .pclk(pclk), .mclk(mclk), .bclk(bclk), .locked(locked), .menu_key(1'b0),
         .clk48(CLK_48), .usb_dp(usb_host_dp), .usb_dm(usb_host_dm),
         .tmds_r(t_r), .tmds_g(t_g), .tmds_b(t_b), .tmds_c(t_c), .led(LED_B), .audio_l(AUDIO_L), .audio_r(AUDIO_R),

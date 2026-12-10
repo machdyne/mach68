@@ -34,12 +34,14 @@ static uint16_t chip_rd(amiga_t *a, uint32_t p) { p &= a->chip_mask & ~1u; retur
 static void chip_wr(amiga_t *a, uint32_t p, uint16_t v) { p &= a->chip_mask & ~1u; a->chip[p] = v >> 8; a->chip[p + 1] = v; }
 static uint16_t rom_rd(amiga_t *a, uint32_t addr) { uint32_t p = addr & (a->rom_size - 1) & ~1u; return a->rom[p] << 8 | a->rom[p + 1]; }
 
-enum { DEV_CHIP, DEV_SLOW, DEV_CUSTOM, DEV_CIA, DEV_ROM, DEV_EXT, DEV_NONE, DEV_IDE };
+enum { DEV_CHIP, DEV_SLOW, DEV_CUSTOM, DEV_CIA, DEV_ROM, DEV_EXT, DEV_NONE, DEV_IDE, DEV_FAST, DEV_ACFG };
 
 static int device(amiga_t *a, uint32_t addr, int write)
 {
     addr &= 0xffffff;
     if (addr < 0x200000) return (!write && ovl(a)) ? DEV_ROM : DEV_CHIP;
+    if (a->fast && a->fast_cfg == 1 && addr - a->fast_base < (uint32_t)a->cfg.fast_kb * 1024) return DEV_FAST;
+    if (a->fast && a->fast_cfg == 0 && (addr & 0xff0000) == 0xe80000) return DEV_ACFG;
     if ((addr & 0xff0000) == 0xbf0000) return DEV_CIA;
     if (addr >= 0xc00000 && addr < 0xd80000) return a->slow && (addr - 0xc00000) < (uint32_t)a->cfg.slow_kb * 1024 ? DEV_SLOW : DEV_NONE;
     if ((addr & 0xff0000) == 0xdf0000) return DEV_CUSTOM;
@@ -304,7 +306,9 @@ static uint16_t custom_read(amiga_t *a, int reg)
     case 0x002: return a->dmacon | (a->blt_busy ? 0x4000 : 0) | (a->blt_zero ? 0x2000 : 0);
     case 0x004: return (a->lof ? 0x8000 : 0) | ((a->cfg.ecs ? 0x20 : 0x00) | (a->cfg.ntsc ? 0x10 : 0)) << 8 | (a->vpos >> 8 & 1);
     case 0x006: return (a->vpos & 0xff) << 8 | (a->hpos & 0xff);
-    case 0x00a: return (a->mouse_y & 0xff) << 8 | (a->mouse_x & 0xff);
+    case 0x00a:
+        if (getenv("AMIGA_JOYLOG")) fprintf(stderr, "joy0dat read %02x%02x at frame %llu line %d pc %06x\n", a->mouse_y & 0xff, a->mouse_x & 0xff, (unsigned long long)a->frames, a->vpos, a->cpu.au - 4);
+        return (a->mouse_y & 0xff) << 8 | (a->mouse_x & 0xff);
     case 0x00c: return 0;
     case 0x010: return a->adkcon;
     case 0x016: return (a->mouse_buttons & 2) ? 0xfb00 : 0xff00;   /* POTGOR: the right button (DATLY) */
@@ -693,11 +697,32 @@ static int chip_slot(amiga_t *a)
     return k;
 }
 
+/* the Fast RAM board's AutoConfig (Zorro II): each byte of its description is two nibbles, at an even word and
+   the next, in D15-D12; all but er_Type's read inverted. Type: Zorro II, memory to be added to the free list,
+   4 MB; flags: wants the 8 MB space; manufacturer $0D68, product 1 (mach68's own numbers, not registered).
+   Writing A23-A20 to $E80048 places it; $E8004C shuts it up. */
+static const uint8_t acfg_rom[12] = { 0xe7, 0x01, 0x80, 0x00, 0x0d, 0x68, 0x00, 0x00, 0x00, 0x68, 0x00, 0x00 };
+static uint16_t acfg_read(amiga_t *a, uint32_t addr)
+{
+    (void)a;
+    int o = addr & 0xfe, b = o >> 2;
+    uint8_t v = b < 12 ? acfg_rom[b] : 0x00;
+    uint8_t nib = (o & 2) ? (v & 15) : (v >> 4);
+    if (o >= 4 && !(o >= 0x40 && o < 0x44)) nib ^= 15;
+    return (uint16_t)(nib << 12 | 0x0fff);
+}
+static void acfg_write(amiga_t *a, uint32_t addr, uint16_t data)
+{
+    int o = addr & 0xfe;
+    if (o == 0x48) { a->fast_base = (uint32_t)(data >> 12 & 15) << 20; a->fast_cfg = 1; }
+    else if (o == 0x4c) a->fast_cfg = 2;
+}
+
 static uint16_t bus_rd16(amiga_t *a, int dev, uint32_t addr)
 {
     switch (dev) {
     case DEV_CHIP: return chip_rd(a, addr);
-    case DEV_SLOW: { uint32_t p = (addr - 0xc00000) & ((uint32_t)a->cfg.slow_kb * 1024 - 1) & ~1u; return a->slow[p] << 8 | a->slow[p + 1]; }
+    case DEV_SLOW: { uint32_t p = (addr - 0xc00000) & ~1u; return a->slow[p] << 8 | a->slow[p + 1]; }
     case DEV_CUSTOM: return custom_read(a, addr & 0x1fe);
     case DEV_ROM: return rom_rd(a, addr);
     case DEV_EXT: { uint32_t p = addr & 0x7fffe; return a->ext[p] << 8 | a->ext[p + 1]; }
@@ -737,6 +762,13 @@ static uint16_t b_read(void *ctx, int kind, uint32_t addr, int fc, int uds, int 
         run(a, w);
         v = ide_read(a, addr, uds, lds);
         run(a, 4);
+    } else if (dev == DEV_FAST) {
+        uint32_t p = addr - a->fast_base;
+        v = (uint16_t)(a->fast[p] << 8 | a->fast[p + 1]);
+        run(a, 4);
+    } else if (dev == DEV_ACFG) {
+        v = acfg_read(a, addr);
+        run(a, 4);
     } else {
         v = bus_rd16(a, dev, addr);
         run(a, 4);
@@ -757,10 +789,14 @@ static void b_write(void *ctx, int kind, uint32_t addr, int fc, int uds, int lds
         int k = chip_slot(a);
         if (dev == DEV_CHIP) {
             uint32_t p = addr & a->chip_mask;
+            static long cwatch = -2;
+            if (cwatch == -2) cwatch = getenv("AMIGA_CWATCH") ? strtol(getenv("AMIGA_CWATCH"), 0, 16) : -1;
+            if (cwatch >= 0 && (p & ~3u) == ((uint32_t)cwatch & ~3u))
+                fprintf(stderr, "cwatch: %06x <- %04x by pc %06x at frame %llu line %d\n", p, data, a->cpu.au - 4, (unsigned long long)a->frames, a->vpos);
             if (uds) a->chip[p] = data >> 8;
             if (lds) a->chip[p + 1] = data;
         } else if (dev == DEV_SLOW) {
-            uint32_t p = (addr - 0xc00000) & ((uint32_t)a->cfg.slow_kb * 1024 - 1);
+            uint32_t p = addr - 0xc00000;
             static long watch = -2;
             if (watch == -2) watch = getenv("AMIGA_WATCH") ? strtol(getenv("AMIGA_WATCH"), 0, 16) : -1;
             if (watch >= 0 && (addr & ~3u) == ((uint32_t)watch & ~3u))
@@ -796,6 +832,14 @@ static void b_write(void *ctx, int kind, uint32_t addr, int fc, int uds, int lds
         ide_write(a, addr, uds, lds, data);
         update_ipl(a);
         run(a, 4);
+    } else if (dev == DEV_FAST) {
+        uint32_t p = addr - a->fast_base;
+        if (uds) a->fast[p] = data >> 8;
+        if (lds) a->fast[p + 1] = data;
+        run(a, 4);
+    } else if (dev == DEV_ACFG) {
+        acfg_write(a, addr, data);
+        run(a, 4);
     } else run(a, 4);
     a->cpu.wait += w;
 }
@@ -822,6 +866,7 @@ static void b_reset(void *ctx)
     cia_reset(&a->cia_a); cia_reset(&a->cia_b);
     a->dmacon = 0; a->intena = 0; a->intreq = 0; a->adkcon = 0;
     a->bplcon0 = 0;
+    a->fast_cfg = 0;                                                /* (the reset line: the board unconfigured) */
     update_ipl(a);
 }
 
@@ -839,6 +884,7 @@ int amiga_init(amiga_t *a, const amiga_config_t *cfg)
     a->chip = calloc(1, 2 * 1024 * 1024);
     a->chip_mask = (uint32_t)a->cfg.chip_kb * 1024 - 1;
     if (a->cfg.slow_kb) a->slow = calloc(1, (size_t)a->cfg.slow_kb * 1024);
+    if (a->cfg.fast_kb) a->fast = calloc(1, (size_t)a->cfg.fast_kb * 1024);
     if (!a->chip) return -1;
     FILE *f = fopen(cfg->rom, "rb");
     if (!f) return -1;
@@ -886,7 +932,7 @@ void amiga_run_frame(amiga_t *a)
     while (!a->frame_done && !a->cpu.halted) amiga_step(a);
 }
 
-void amiga_free(amiga_t *a) { free(a->chip); free(a->slow); free(a->df0.adf); a->chip = a->slow = 0; a->df0.adf = 0; }
+void amiga_free(amiga_t *a) { free(a->chip); free(a->slow); free(a->fast); free(a->df0.adf); a->chip = a->slow = a->fast = 0; a->df0.adf = 0; }
 
 void amiga_key(amiga_t *a, int code, int down)
 {

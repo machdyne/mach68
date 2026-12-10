@@ -19,6 +19,7 @@ module amiga_board #(
     parameter USB_HOST = 2,                   // 1 Zeitlos's controller (sh_usb.v), 2 two small HID hosts (sh_hid2.v), 0 none
     parameter [14:0] SD_WAIT = 15'd11400,     // the SDRAM's 200 us at power-on (shorter in simulation)
     parameter RCNT_BITS = 16,                 // the reset after the PLL's lock: 2^(bits-1) clocks
+    parameter FAST = 1,                       // the Fast RAM board (0 on the 25F: no room)
     parameter FIRMWARE = "build/fw/amiga/iop.hex",
     parameter FONT = "build/font8x8.hex"
 ) (
@@ -64,7 +65,7 @@ module amiga_board #(
 
     // ---- the I/O processor ----
     wire        hold, io_led, text_wr, mem_ready, i_req, i_we, i_done, phase_err;
-    wire [5:0]  mach;
+    wire [7:0]  mach;
     wire signed [15:0] snd_l, snd_r;
     // the sound out: each side's sample, offset to unsigned, into an accumulator whose carry is the pin
     reg  [16:0] sd_l, sd_r;
@@ -87,7 +88,7 @@ module amiga_board #(
     wire [12:0] dk_rpos, dk_pos, tb_a;
     wire [15:0] dk_q, dk_wd, tb_wd, tb_q;
     wire [1:0]  ms_btn;
-    sh_iopam #(.FIRMWARE(FIRMWARE), .CLK_HZ(CLK_HZ)) iop (
+    sh_iopam #(.FIRMWARE(FIRMWARE), .CLK_HZ(CLK_HZ), .FAST(FAST)) iop (
         .clk(pclk), .rst(rst),
         .sd_ss(sd_ss), .sd_sck(sd_sck), .sd_mosi(sd_mosi), .sd_miso(sd_miso),
         .text_wr(text_wr), .text_addr(text_addr), .text_data(text_data),
@@ -118,10 +119,10 @@ module amiga_board #(
     wire        ov_on, ov_hl;
     wire [9:0]  ov_x;
     wire [8:0]  ov_y;
-    amiga_sys #(.HZ(CPU_HZ), .WAIT(SD_WAIT)) am (
+    amiga_sys #(.HZ(CPU_HZ), .WAIT(SD_WAIT), .FAST(FAST)) am (
         .clk(pclk), .mclk(mclk), .rst(rst), .hold(hold), .mem_ready(mem_ready), .phase_err(phase_err), .running(running),
         .chip_mask(mach[1:0] == 2'd0 ? 21'h07ffff : mach[1:0] == 2'd1 ? 21'h0fffff : 21'h1fffff),
-        .slow_en(mach[2]), .ext_en(mach[3]), .rom_mask(mach[4] ? 20'h7ffff : 20'h3ffff),
+        .slow_sz({mach[6], mach[2]}), .fast_en(mach[7]), .ext_en(mach[3]), .rom_mask(mach[4] ? 20'h7ffff : 20'h3ffff),
         .aud_l(snd_l), .aud_r(snd_r),
         .ide_en(mach[5]), .io_req(cd_req), .io_kind(cd_kind), .io_pkt(cd_pkt), .io_limit(cd_limit),
         .io_bwe(cd_bwe), .io_ba(cd_ba), .io_bd(cd_bd), .io_done(cd_done), .io_res(cd_res),

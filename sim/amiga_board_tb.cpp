@@ -123,9 +123,9 @@ int main(int argc, char **argv)
         tick();
         if (clk > 28363636L * 6) { printf("the machine did not start in 6 s (%ld blocks read from the card)\n", card.blocks); return 1; }
     }
-    printf("the machine starts %.1f ms after power-on, %ld blocks read from the card; its settings %02x (chip %d KB%s)\n", clk / 28363.636,
-           card.blocks, (int)top->rootp->amiga_board__DOT__mach, 512 << (top->rootp->amiga_board__DOT__mach & 3),
-           (top->rootp->amiga_board__DOT__mach & 4) ? ", slow RAM" : "");
+    { int m = top->rootp->amiga_board__DOT__mach;
+      printf("the machine starts %.1f ms after power-on, %ld blocks read from the card; its settings %02x (chip %d KB, slow %d KB, fast %d KB)\n",
+             clk / 28363.636, card.blocks, m, 512 << (m & 3), ((m >> 2 & 1) | (m >> 5 & 2)) * 512, (m & 0x80) ? 4096 : 0); }
     long f0 = dframes;
     for (long fr = 1; fr <= frames; fr++) {
         while (dframes - f0 < fr) tick();

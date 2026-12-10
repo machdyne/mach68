@@ -274,8 +274,8 @@ two channels at different periods and lengths, a word without DMA on a
 third, the interrupts stopping with the DMA), in lockstep at every CCK.
 
 **CONFIG.TXT** (in `\SYS\MACH68\AMIGA`, optional): `chip 512|1024|2048`
-(1 MB and 2 MB as with the ECS Agnus), `slow 0|512`. The firmware says on
-the screen what it set.
+(1 MB and 2 MB as with the ECS Agnus), `slow 0|512|1024|1536`, `fast
+0|4096` (round 16). The firmware says on the screen what it set.
 
 **Floppies** (`tools/mkadf.py`): an OFS floppy from files, with our own
 boot block (it asks exec for dos.library's resident and returns its init,
@@ -336,6 +336,26 @@ sigma-delta modulator at the master clock drives each of the two sound pins
 more: with 1 MB of chip RAM its desktop's posixc.library does not load; with
 2 MB (`chip 2048`) Workbook shows the Live CD's icon, and its drawers. In the
 model: the boot floppy, then about 2 minutes to the icons.
+
+**More memory** (round 16). The 68000's 24-bit bus allows 2 MB of chip RAM,
+1.5 MB of slow RAM ($C00000 to $D7FFFF, as trapdoor boards gave the A500)
+and 8 MB of Zorro II Fast RAM ($200000 to $9FFFFF). Slow RAM now goes to
+1.5 MB (`slow 1536`; in the SDRAM's bank 1). Fast RAM: a 4 MB board
+(`fast 4096`) found by AutoConfig, as a real expansion is: until configured
+it answers at $E80000 with its description (Zorro II, memory for the free
+list, 4 MB; manufacturer $0D68 and product 1, our own numbers, not
+registered), each byte as two nibbles in D15-D12, inverted but the first;
+the OS writes its place to $E80048 (or shuts it up at $E8004C); a reset
+unconfigures it. It sits in the SDRAM's bank 2 beside the ROMs (from 4 MB)
+and the 68000 reaches it through the ROM's two slots a CCK, which now
+also write: no waiting for chip DMA, as on a real board. In the model AROS
+finds both: with `chip 2048`, `slow 1536`, `fast 4096` Workbook shows
+"Chip: 1977k, Fast: 2954k" (it moves its own data out of chip RAM), against
+about 830 KB of chip RAM free with 2 MB alone. Fast RAM is a build option
+(`FAST`): **not in the Lakritz's build**, the 25F has no room for it (the
+build grew to 99.3% and would not route); on for the ML2's 45F and in the
+model and benches. On the Lakritz, `chip 2048` with `slow 1536` gives
+AROS 3.5 MB.
 
 **Found on the way: an AROS bug.** Mandarine's *System: Zoetrope* (2015,
 MIT) builds its display with 1.3's calls (MakeVPort, MrgCop, LoadView)

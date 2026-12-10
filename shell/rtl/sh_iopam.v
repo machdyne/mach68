@@ -20,7 +20,10 @@
  *        10  rw  the machine: 1:0 chip RAM (0 512 KB, 1 1 MB, 2 2 MB),
  *                2 slow RAM (512 KB at C00000), 3 an extended ROM at
  *                E00000, 4 a 512 KB ROM (else 256 KB), 5 Gayle's IDE port
- *                with the CD-ROM drive (rtl/amiga/amiga_ide.v)
+ *                with the CD-ROM drive (rtl/amiga/amiga_ide.v), 6 more
+ *                slow RAM (with 2: 6:2 = 1 1 MB, 1 1 1.5 MB, to D7FFFF),
+ *                7 a 4 MB Fast RAM board (AutoConfig at E80000; reads
+ *                back 0 on a build without one)
  *        14  rw  the host port: the SDRAM's word address (24 bits); it
  *                counts up after each access of 18
  *        18  rw  a 16-bit word of the SDRAM, written or read (the access
@@ -58,7 +61,8 @@
 module sh_iopam #(
     parameter FIRMWARE = "build/fw/amiga/iop.hex",
     parameter CLK_HZ = 28363636,
-    parameter RAM_KB = 64
+    parameter RAM_KB = 64,
+    parameter FAST = 1                  // the machine has a Fast RAM board (else bit 7 of 10 stays 0)
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -75,7 +79,7 @@ module sh_iopam #(
     output reg         hold,
     output reg         show_text,
     output reg         led,
-    output reg  [5:0]  mach,
+    output reg  [7:0]  mach,
     // the CD drive (rtl/amiga/amiga_ide.v)
     input  wire        cd_req,
     input  wire [1:0]  cd_kind,
@@ -213,7 +217,7 @@ module sh_iopam #(
             if (tb_wait == 2'd1) begin io_ack <= 1'b1; io_q <= {16'd0, tb_q}; tb_a <= tb_a + 13'd1; end
         end
         if (rst) begin
-            hold <= 1'b1; show_text <= 1'b1; led <= 1'b0; mach <= 6'b000100; cd_ba <= 10'd0; cd_bd <= 16'd0; cd_res <= 20'd0;
+            hold <= 1'b1; show_text <= 1'b1; led <= 1'b0; mach <= 8'b00000100; cd_ba <= 10'd0; cd_bd <= 16'd0; cd_res <= 20'd0;
             i_req <= 1'b0; i_we <= 1'b0; i_wa <= 24'd0; i_wd <= 16'd0; msdiv <= 16'd0; ms <= 32'd0; io_ack <= 1'b0;
             tb_track <= 8'd0; tb_present <= 1'b0; tb_wprot <= 1'b0; tb_filling <= 1'b1; tb_dirty <= 1'b0; tb_a <= 13'd0; tb_wait <= 2'd0;
             kb_byte <= 8'd0; ms_dx <= 8'd0; ms_dy <= 8'd0; ms_btn <= 2'd0;
@@ -227,7 +231,7 @@ module sh_iopam #(
                 io_ack <= 1'b1;
                 if (we) case (adr[7:2])
                     6'h02: begin hold <= dat_o[0]; show_text <= dat_o[1]; led <= dat_o[2]; end
-                    6'h04: mach <= dat_o[5:0];
+                    6'h04: mach <= dat_o[7:0] & {FAST != 0, 7'h7f};
                     6'h11: cd_ba <= dat_o[9:0];
                     6'h12: begin cd_bwe <= 1'b1; cd_bd <= dat_o[15:0]; end
                     6'h13: begin cd_done <= 1'b1; cd_res <= dat_o[19:0]; end
@@ -243,7 +247,7 @@ module sh_iopam #(
                 6'h01: io_q <= ms;
                 6'h02: io_q <= {29'd0, led, show_text, hold};
                 6'h03: io_q <= {7'd0, mem_ready, 20'd0, menu_key, cd_req, dk_track != tb_track || tb_dirty, running};
-                6'h04: io_q <= {26'd0, mach};
+                6'h04: io_q <= {24'd0, mach};
                 6'h0d: io_q <= {cd_req, 5'd0, cd_kind, 8'd0, cd_limit};
                 6'h0e: io_q <= cd_pkt[95:64];
                 6'h0f: io_q <= cd_pkt[63:32];

@@ -52,6 +52,9 @@ module amiga_mem #(parameter CAPTURE_NEG = 1, parameter [14:0] WAIT = 15'd11400)
     output reg  [15:0] pb_q,
     input  wire        pa_req,
     input  wire [23:0] pa_a,
+    input  wire        pa_we,           // (Fast RAM's writes, in bank 2 with the ROMs: WRITE in place of READ)
+    input  wire [1:0]  pa_be,
+    input  wire [15:0] pa_wd,
     output reg  [15:0] cq,
     output reg         cqv,
     // the host: held until i_done (bank 3 only while the machine runs)
@@ -90,10 +93,10 @@ always @(posedge mclk) ctog_s <= ctog;
 wire at_mid = ctog != ctog_s;
 wire [3:0] j_inc = j + 4'd1;
 wire [3:0] j_next = (j_inc[0] == !at_mid) ? j_inc : j_inc + 4'd1;   // j + 1; odd at the next edge when this one is a CLK's
-reg        x_on, x_w, r_on, ra_on, rb_on, h_on, h_w, h_done_pend;
+reg        x_on, x_w, r_on, ra_on, rb_on, ra_w, rb_w, h_on, h_w, h_done_pend;
 reg [23:0] x_a, r_a, ra_a, rb_a, h_a;
-reg [15:0] x_d, h_d;
-reg [1:0]  x_m, h_m;
+reg [15:0] x_d, h_d, p_d;
+reg [1:0]  x_m, h_m, p_m;           // (a port A write's: ROM a's at 8 or ROM b's at 0, never both pending)
 reg [8:0]  rcnt; reg [3:0] owed;
 reg [15:0] dq_r, dq_n;
 always @(negedge mclk) dq_n <= sd_dq_i;
@@ -139,10 +142,13 @@ always @(posedge mclk) begin
         // ---- R and ROM a: seen at j = 5 (ph 2)
         if (j == 4'd5) begin
             r_on <= pb_req && !pb_x; r_a <= pb_a;
-            ra_on <= pa_req; ra_a <= pa_a;
+            ra_on <= pa_req; ra_a <= pa_a; ra_w <= pa_we; if (pa_req) begin p_d <= pa_wd; p_m <= ~pa_be; end
         end
         if (j == 4'd6 && ra_on) cmd(C_ACT, ra_a, 1'b0);
-        if (j == 4'd8 && ra_on) cmd(C_READ, ra_a, 1'b1);
+        if (j == 4'd8 && ra_on) begin
+            cmd(ra_w ? C_WRITE : C_READ, ra_a, 1'b1);
+            if (ra_w) begin sd_dq_oe <= 1'b1; sd_dq_o <= p_d; sd_dm <= p_m; end
+        end
         if (j == 4'd9) begin
             if (r_on) cmd(C_ACT, r_a, 1'b0);
             else if (!ra_on && owed != 4'd0 && !(rcnt == 9'd442)) begin {sd_ras_n, sd_cas_n, sd_we_n} <= C_REF; owed <= owed - 4'd1; end
@@ -162,13 +168,16 @@ always @(posedge mclk) begin
             if (h_w) begin sd_dq_oe <= 1'b1; sd_dq_o <= h_d; sd_dm <= h_m; end
         end
         // ---- ROM b: seen at j = 13 (ph 6); ACT at 14, READ at 0
-        if (j == 4'd13) begin rb_on <= pa_req; rb_a <= pa_a; end
+        if (j == 4'd13) begin rb_on <= pa_req; rb_a <= pa_a; rb_w <= pa_we; if (pa_req) begin p_d <= pa_wd; p_m <= ~pa_be; end end
         if (j == 4'd14 && rb_on) cmd(C_ACT, rb_a, 1'b0);
-        if (j == 4'd0 && rb_on) cmd(C_READ, rb_a, 1'b1);
+        if (j == 4'd0 && rb_on) begin
+            cmd(rb_w ? C_WRITE : C_READ, rb_a, 1'b1);
+            if (rb_w) begin sd_dq_oe <= 1'b1; sd_dq_o <= p_d; sd_dm <= p_m; end
+        end
         // ---- the words
         if (j == 4'd8 && x_on && !x_w) begin cq <= dq_s; cqv <= 1'b1; end
-        if (j == 4'd12 && ra_on) begin cq <= dq_s; cqv <= 1'b1; end
-        if (j == 4'd4 && rb_on) begin cq <= dq_s; cqv <= 1'b1; rb_on <= 1'b0; end
+        if (j == 4'd12 && ra_on && !ra_w) begin cq <= dq_s; cqv <= 1'b1; end
+        if (j == 4'd4 && rb_on) begin if (!rb_w) begin cq <= dq_s; cqv <= 1'b1; end rb_on <= 1'b0; end
         if (j == 4'd10 || j == 4'd14 || j == 4'd6) cqv <= 1'b0;
         if (j == 4'd15 && r_on) pb_q <= dq_s;
         if (j == 4'd3 && h_on) begin

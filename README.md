@@ -68,7 +68,9 @@ The Amiga 500 (with AROS: [docs/amiga.md](docs/amiga.md#aross-rom)):
    Kickstart), `EXT.ROM` (`aros-ext.bin`), `DF0.ADF` (AROS's boot floppy, or
    any floppy image); optionally `CD0.ISO` (the AROS Live CD,
    `aros-amiga-m68k.iso`, 451,807,232 bytes) and `CONFIG.TXT` (`chip 2048`
-   for the Live CD; `chip 512|1024|2048`, `slow 0|512`).
+   and `slow 1536` for the Live CD, one a line; `chip 512|1024|2048`,
+   `slow 0|512|1024|1536`, `fast 0|4096`; no Fast RAM in the Lakritz's
+   build).
 3. Load `build/lakritz/mach68-amiga-lakritz.bit` as above; a monitor on the
    DVI port, a USB keyboard and mouse (no hubs). The picture is 720 x 576
    at 50 Hz.

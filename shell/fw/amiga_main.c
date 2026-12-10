@@ -14,7 +14,10 @@
  * card. CONFIG.TXT in the same place, if there, may change the memory, a
  * setting a line:
  *     chip 512 | 1024 | 2048     chip RAM in KB (1024 and up: the ECS Agnus's)
- *     slow 0 | 512               the trapdoor's slow RAM at $C00000
+ *     slow 0 | 512 | 1024 | 1536 slow RAM at $C00000 (more than 512: a
+ *                                trapdoor board's, up to $D7FFFF)
+ *     fast 0 | 4096              a Zorro II Fast RAM board (AutoConfig; not
+ *                                in the Lakritz's build: no room on the 25F)
  *
  * Then, for as long as it runs:
  *   - DF0's track: when the drive's head is on a track the buffer does not
@@ -171,7 +174,13 @@ static uint32_t config(uint32_t mach)
 			else say("CONFIG.TXT: chip is 512, 1024 or 2048.");
 		} else if (!memcmp(l, "slow ", 5)) {
 			int kb = num(l + 5);
-			if (kb == 0) mach &= ~4u; else if (kb == 512) mach |= 4u; else say("CONFIG.TXT: slow is 0 or 512.");
+			if (kb == 0 || kb == 512 || kb == 1024 || kb == 1536) {
+				int n = kb / 512;			/* bit 2 the low bit, bit 6 the high */
+				mach = (mach & ~0x44u) | (n & 1 ? 0x04u : 0u) | (n & 2 ? 0x40u : 0u);
+			} else say("CONFIG.TXT: slow is 0, 512, 1024 or 1536.");
+		} else if (!memcmp(l, "fast ", 5)) {
+			int kb = num(l + 5);
+			if (kb == 0) mach &= ~0x80u; else if (kb == 4096) mach |= 0x80u; else say("CONFIG.TXT: fast is 0 or 4096.");
 		}
 		*end = c;
 		l = *end ? end + 1 : end;
@@ -420,10 +429,14 @@ int main(void)
 	if (cd.sectors) mach |= 0x20;
 	mach = config(mach);
 	io_wr(IOAM_MACH, mach);
+	int nofast = (mach & 0x80) && !(io_rd(IOAM_MACH) & 0x80);
+	mach = io_rd(IOAM_MACH);
 	fill(0);
+	if (nofast) say("CONFIG.TXT: no Fast RAM on this board's build.");
 	{
 		char m[64];
-		mb_snprintf(m, sizeof m, "An A500: %d KB of chip RAM%s.", 512 << (mach & 3), (mach & 4) ? ", 512 KB at $C00000" : "");
+		int slow = ((mach >> 2 & 1) | (mach >> 5 & 2)) * 512;
+		mb_snprintf(m, sizeof m, "An A500: %d KB chip, %d KB slow, %d KB Fast RAM.", 512 << (mach & 3), slow, (mach & 0x80) ? 4096 : 0);
 		say(m);
 	}
 	io_wr(IO_CTRL, 0);				/* let go; the text off */

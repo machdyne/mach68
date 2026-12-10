@@ -40,11 +40,12 @@
 
 `default_nettype none
 
-module amiga #(parameter HZ = 7093790) (
+module amiga #(parameter HZ = 7093790, parameter FAST = 1) (   // FAST 0: no Fast RAM board (its logic left out)
     input  wire        clk,
     input  wire        rst,
     input  wire [20:0] chip_mask,       // chip RAM's size - 1 (bytes): 512 KB 0x7ffff
-    input  wire        slow_en,         // 512 KB at $C00000
+    input  wire [1:0]  slow_sz,         // slow RAM at $C00000: 0, 512 KB, 1 MB, 1.5 MB
+    input  wire        fast_en,         // a Zorro II Fast RAM board: 4 MB, AutoConfig at $E80000
     input  wire        ext_en,          // an extended ROM at $E00000
     input  wire [19:0] rom_mask,        // the ROM's size - 1 (256 KB or 512 KB)
     input  wire        ide_en,          // the A600's Gayle IDE port, an ATAPI CD-ROM drive on it (rtl/amiga/amiga_ide.v)
@@ -69,6 +70,9 @@ module amiga #(parameter HZ = 7093790) (
     // memory: port A (the 68000's reads of the ROM)
     output reg         pa_req,
     output reg  [23:0] pa_a,
+    output reg         pa_we,           // (Fast RAM's writes: the word and its bytes held through the bus cycle)
+    output wire [1:0]  pa_be,
+    output wire [15:0] pa_wd,
     // the 68000's word (port A's, or a pb_x read's)
     input  wire [15:0] cq,
     input  wire        cqv,             // cq is the word (one CLK)
@@ -208,9 +212,15 @@ reg         pushed; reg [15:0] pushed_w;
 function dma_on; input [15:0] dc; input integer b; dma_on = dc[9] && dc[b]; endfunction
 
 // ------------------------------------------------------------------ the 68000's bus cycle (its state)
-localparam DEV_CHIP = 3'd0, DEV_SLOW = 3'd1, DEV_CUSTOM = 3'd2, DEV_CIA = 3'd3, DEV_ROM = 3'd4, DEV_EXT = 3'd5, DEV_NONE = 3'd6, DEV_IDE = 3'd7;
+localparam DEV_CHIP = 4'd0, DEV_SLOW = 4'd1, DEV_CUSTOM = 4'd2, DEV_CIA = 4'd3, DEV_ROM = 4'd4, DEV_EXT = 4'd5, DEV_NONE = 4'd6, DEV_IDE = 4'd7,
+           DEV_FAST = 4'd8, DEV_ACFG = 4'd9;
 reg         bc_v, bc_done, bc_wants, bc_got, bc_rdv, bc_spec;
-reg  [2:0]  bc_k, bc_dev;
+reg  [2:0]  bc_k;
+reg  [3:0]  bc_dev;
+// the Fast RAM board: unconfigured (its AutoConfig at $E80000), configured (at fast_base), or shut up
+reg  [1:0]  fast_cfg; reg [3:0] fast_base;
+assign pa_be = {bc_u, bc_l};
+assign pa_wd = bc_wd;
 reg  [23:0] bc_a;
 reg         bc_u, bc_l;
 reg  [15:0] bc_wd;
@@ -273,11 +283,15 @@ assign ipl_now = intena[14] ? level_of(intena[13:0] & intreq_eff[13:0]) : 3'd0;
 
 // ------------------------------------------------------------------ the 68000's bus cycle
 wire [7:0]  e_w = 8'd8 + (ediv == 4'd0 ? 8'd0 : 8'd10 - {4'd0, ediv});
-function [2:0] device; input [23:0] a; input wr; input ov; input se; input ee; input ie;
+function [3:0] device; input [23:0] a; input wr; input ov; input [1:0] ss; input ee; input ie; input [1:0] fc; input [3:0] fb;
+    reg [3:0] fo;
     begin
+        fo = a[23:20] - fb;
         if (a < 24'h200000) device = (!wr && ov) ? DEV_ROM : DEV_CHIP;
+        else if (fc == 2'd1 && fo[3:2] == 2'b00) device = DEV_FAST;
+        else if (fc == 2'd0 && a[23:16] == 8'he8) device = DEV_ACFG;
         else if (a[23:16] == 8'hbf) device = DEV_CIA;
-        else if (a >= 24'hc00000 && a < 24'hd80000) device = (se && a < 24'hc80000) ? DEV_SLOW : DEV_NONE;
+        else if (a >= 24'hc00000 && a < 24'hd80000) device = (a[20:19] < ss) ? DEV_SLOW : DEV_NONE;
         else if (a[23:16] == 8'hdf) device = DEV_CUSTOM;
         else if (ie && ((a >= 24'hda0000 && a < 24'hdc0000) || a[23:16] == 8'hde)) device = DEV_IDE;
         else if (a >= 24'hf80000) device = wr ? DEV_NONE : DEV_ROM;
@@ -285,7 +299,7 @@ function [2:0] device; input [23:0] a; input wr; input ov; input se; input ee; i
         else device = DEV_NONE;
     end
 endfunction
-wire [2:0]  b_dev = device(b_addr, b_kind == K_WR, ovl, slow_en, ext_en, ide_en);
+wire [3:0]  b_dev = device(b_addr, b_kind == K_WR, ovl, slow_sz, ext_en, ide_en, (FAST != 0 && fast_en) ? fast_cfg : 2'd2, fast_base);
 wire        b_chipbus = (b_kind == K_RD || b_kind == K_WR) && (b_dev == DEV_CHIP || b_dev == DEV_SLOW || b_dev == DEV_CUSTOM);
 wire        b_evia = b_kind == K_IACK || b_dev == DEV_CIA;
 // the access: a chip-bus one at ph 0 after its grant, a CIA's (or an acknowledge's) at ph 0 after its wait, any other at its first ph 1
@@ -295,15 +309,29 @@ assign      acc_now = bc_v && !bc_done && on &&
 wire        cpu_wants = bc_v && bc_wants && !bc_got;
 wire [8:0]  a_reg = {bc_a[8:1], 1'b0};
 wire [15:0] cw_val = bc_u && bc_l ? bc_wd : bc_u ? {bc_wd[15:8], bc_wd[15:8]} : {bc_wd[7:0], bc_wd[7:0]};
-// the word a byte address of a device is at
-function [23:0] mem_a; input [2:0] d; input [23:0] a; input [20:0] cm; input [19:0] rm;
-    reg [20:0] c; reg [19:0] r;
+// the Fast RAM board's AutoConfig nibble at a word (model/amiga.c's acfg_read): its bytes, two words each, in
+// D15-D12, all but the first byte's inverted. Zorro II, to be added to the free list, 4 MB; product 1 of $0D68.
+function [3:0] acfg_nib; input [6:0] w;
+    reg [7:0] v;
     begin
-        c = a[20:0] & cm; r = a[19:0] & rm;
+        case (w[6:1])
+        6'd0: v = 8'he7;  6'd1: v = 8'h01;  6'd2: v = 8'h80;  6'd4: v = 8'h0d;  6'd5: v = 8'h68;  6'd9: v = 8'h68;
+        default: v = 8'h00;
+        endcase
+        acfg_nib = (w[0] ? v[3:0] : v[7:4]) ^ ((w >= 7'd2 && !(w >= 7'h20 && w < 7'h22)) ? 4'hf : 4'h0);
+    end
+endfunction
+// the word a byte address of a device is at
+// (bank 0 chip RAM; 1 slow RAM; 2 the ROMs at 0, the extended ROM at 512 KB, Fast RAM at 4 MB)
+function [23:0] mem_a; input [3:0] d; input [23:0] a; input [20:0] cm; input [19:0] rm; input [3:0] fb;
+    reg [20:0] c; reg [19:0] r; reg [3:0] fo;
+    begin
+        c = a[20:0] & cm; r = a[19:0] & rm; fo = a[23:20] - fb;
         case (d)
         DEV_CHIP: mem_a = {4'b0000, c[20:1]};
-        DEV_SLOW: mem_a = {6'b010000, a[18:1]};
+        DEV_SLOW: mem_a = {4'b0100, a[20:1]};
         DEV_EXT:  mem_a = {6'b100001, a[18:1]};
+        DEV_FAST: mem_a = {3'b101, fo[1:0], a[19:1]};
         default:  mem_a = {5'b10000, r[19:1]};
         endcase
     end
@@ -823,7 +851,7 @@ task cck_commit;
             if (bc_spec) bc_rd <= q;
             else if (bc_dev != DEV_CUSTOM) begin            // its access to chip or slow RAM goes out now
                 pb_req <= 1'b1; pb_x <= 1'b1; pb_we <= bc_k == K_WR; pb_be <= {bc_u, bc_l};
-                pb_a <= mem_a(bc_dev, bc_a, chip_mask, rom_mask); pb_wd <= bc_wd;
+                pb_a <= mem_a(bc_dev, bc_a, chip_mask, rom_mask, fast_base); pb_wd <= bc_wd;
             end bc_x <= bc_cnt + 16'd1 > 16'd2 ? bc_cnt + 16'd1 : 16'd2; blt_run <= 2'd0; end
         O_BLT: begin
             if (cpu_wants && blt_run != 2'd3) blt_run <= blt_run + 2'd1;
@@ -891,7 +919,7 @@ wire [15:0] cw_d = cpu_cw ? cw_val : pb_q;
 // ------------------------------------------------------------------ the clock
 reg cia_acc_q;                          // a CIA was written: its port lines the CLK after
 always @(posedge clk) begin
-    pa_req <= 1'b0; pb_req <= 1'b0; pb_x <= 1'b0; pb_we <= 1'b0; dk_req <= 1'b0; dk_we <= 1'b0;
+    pa_req <= 1'b0; pa_we <= 1'b0; pb_req <= 1'b0; pb_x <= 1'b0; pb_we <= 1'b0; dk_req <= 1'b0; dk_we <= 1'b0;
     px_en <= 1'b0; dp_en <= 1'b0; frame <= 1'b0; rst_now <= 1'b0; ln_start <= 1'b0;
     cia_acc_q <= cia_acc && cia_we;
     n_intreq = intreq | cia_bits; n_bplcon0 = bplcon0; n_cop1lc = cop1lc;
@@ -900,6 +928,7 @@ always @(posedge clk) begin
     if (rst) begin
         div <= 2'd0; on <= 1'b0; t <= 64'd0; ediv <= 4'd0; cia_acc_q <= 1'b0;
         bc_v <= 1'b0; bc_done <= 1'b0; bc_got <= 1'b0; bc_wants <= 1'b0; bc_rdv <= 1'b0; bc_spec <= 1'b0; bc_rd <= 16'hffff;
+        fast_cfg <= 2'd0; fast_base <= 4'd0;
         bc_cnt <= 0; bc_x <= 0; bc_w <= 0; bc_k <= 0; bc_dev <= 0; bc_a <= 0; bc_u <= 0; bc_l <= 0; bc_wd <= 0;
         ipl_ev <= 3'd0; rst_req <= 1'b0;
         dmacon <= 0; intena <= 0; adkcon <= 0; bplcon1 <= 0; bplcon2 <= 0; copcon <= 0;
@@ -949,6 +978,7 @@ always @(posedge clk) begin
         // the RESET instruction: the CIAs (chips_rst) and the custom chips
         if (rst_now) begin
             dmacon <= 0; intena <= 0; adkcon <= 0; n_intreq = 16'h0; n_bplcon0 = 16'h0;
+            fast_cfg <= 2'd0;                                           // (the reset line: the board unconfigured)
         end
 
         // ---------------------------------------------------------- ph 0 (1): the 68000's access
@@ -958,8 +988,15 @@ always @(posedge clk) begin
             case (bc_dev)
             DEV_CHIP, DEV_SLOW: bc_rdv <= bc_k == K_RD && !bc_spec;    // (its access went out at the commit)
             DEV_ROM, DEV_EXT: begin
-                pa_req <= 1'b1; pa_a <= mem_a(bc_dev, bc_a, chip_mask, rom_mask); bc_rdv <= 1'b1;
+                pa_req <= 1'b1; pa_a <= mem_a(bc_dev, bc_a, chip_mask, rom_mask, fast_base); bc_rdv <= 1'b1;
             end
+            DEV_FAST: begin
+                pa_req <= 1'b1; pa_a <= mem_a(bc_dev, bc_a, chip_mask, rom_mask, fast_base);
+                pa_we <= FAST != 0 && bc_k == K_WR; bc_rdv <= bc_k == K_RD;
+            end
+            DEV_ACFG: if (bc_k == K_RD) bc_rd <= {acfg_nib(bc_a[7:1]), 12'hfff};
+                      else if (bc_a[7:1] == 7'h24) begin fast_base <= bc_wd[15:12]; fast_cfg <= 2'd1; end
+                      else if (bc_a[7:1] == 7'h26) fast_cfg <= 2'd2;
             DEV_CUSTOM: if (bc_k == K_RD) bc_rd <= custom_rd(a_reg);        // (a write: cw_* below)
             DEV_IDE: if (bc_k == K_RD) bc_rd <= ide_rd;
             DEV_CIA: if (bc_k == K_RD) bc_rd <= {bc_a[13] ? 8'hff : ciab_rd, bc_a[12] ? 8'hff : ciaa_rd};
@@ -1003,7 +1040,7 @@ always @(posedge clk) begin
         // ---------------------------------------------------------- ph 1: the coming CCK's read (the 68000's, when it is the owner); ph 6: the drive's word
         if (ph == 3'd1) begin
             if (owner == O_CPU && bc_k == K_RD && bc_dev != DEV_CUSTOM) begin
-                pb_req <= 1'b1; pb_a <= mem_a(bc_dev, bc_a, chip_mask, rom_mask); bc_spec <= 1'b1;
+                pb_req <= 1'b1; pb_a <= mem_a(bc_dev, bc_a, chip_mask, rom_mask, fast_base); bc_spec <= 1'b1;
             end else if (own_rd) begin pb_req <= 1'b1; pb_a <= chip_w(own_a, chip_mask); end
         end
         if (ph == 3'd6 && dk_due) dk_req <= 1'b1;

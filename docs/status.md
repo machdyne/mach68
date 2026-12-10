@@ -12,8 +12,33 @@ Machdyne project.
 | 1 | the 68000 | **model done**. **Gateware done in simulation**: microcoded; all 317,500 single-step tests pass, and it runs the test ROM and EmuTOS in lockstep with the model; 37% of a 25F, 34.6 MHz of the 32 needed. Still to come: the E clock in the processor and bus arbitration (BR/BG, for the Amiga) |
 | 2 | the ST in simulation | **done**: the whole ST in gateware (`rtl/st`) boots EmuTOS to its desktop in Verilator, in colour and monochrome, the same as the model at every instruction and every frame; 71% of the 25F at 35-36 MHz. The PSG's sound, ACSI and the DMA's real bus cycles remain |
 | 3 | the shell and the ST on both boards | **The Lakritz has run on a board**: from power-on, EmuTOS loaded from the card to its desktop on a monitor (round 8's bitstream, 2026-12-08); the display reworked after for that monitor (rounds 9 and 10: [display.md](display.md); round 10 not yet tried on the board); [board.md](board.md#on-the-board). In simulation: RAM and ROM in SDRAM; the display at 7/8 of the ST's clock in standard modes' shapes; the I/O processor's firmware loads EmuTOS from a card and serves the floppy, and EmuTOS reaches its desktop from power-on in Verilator ([board.md](board.md)); the bitstream fits the 25F (92%) and meets 32 MHz (round 10: 34.0 MHz). **Mozart ML2 (DDR3) done in simulation** (round 8): the memory in DDR3 through Zeitlos's PHY at exactly twice the ST's clock, in lockstep with the model, and EmuTOS's desktop from power-on; its design places and routes on the 45F (77%) and meets its clocks, but this nextpnr crashes writing it (a newer one is needed). Still to come: the ML2 on a board, keyboard, mouse and floppy checked on the Lakritz, keyboard and mouse checked in simulation, a menu |
-| 5 | the Amiga | **the A500 in gateware, run on the Lakritz** (rounds 11 to 15): the model passes our test ROM and boots AROS from its floppy to Workbook; the gateware (`rtl/amiga`) runs the test ROM and AROS (to Workbook from its floppy, and with the Live CD) in lockstep with it, every step, picture and CCK the same. **On the Lakritz** (2026-12-09): AROS boots from its floppy to Workbook on a monitor with a USB mouse and keyboard (round 13's bitstream); ORDO, an MIT-licensed demo, runs with Paula's audio and 1 MB of chip RAM (round 14's); with `CD0.ISO` on the card the AROS Live CD mounts on the Gayle IDE CD-ROM drive and AROS runs its commands and programs from it, with 2 MB of chip RAM (round 15's). Still to come: sound heard (it goes out on the audio pins), room on the 25F (98% now), Fast RAM, interlace on the display, the A600 as a model |
+| 5 | the Amiga | **the A500 in gateware, run on the Lakritz** (rounds 11 to 15): the model passes our test ROM and boots AROS from its floppy to Workbook; the gateware (`rtl/amiga`) runs the test ROM and AROS (to Workbook from its floppy, and with the Live CD) in lockstep with it, every step, picture and CCK the same. **On the Lakritz** (2026-12-09): AROS boots from its floppy to Workbook on a monitor with a USB mouse and keyboard (round 13's bitstream); ORDO, an MIT-licensed demo, runs with Paula's audio and 1 MB of chip RAM (round 14's); with `CD0.ISO` on the card the AROS Live CD mounts on the Gayle IDE CD-ROM drive and AROS runs its commands and programs from it, with 2 MB of chip RAM (round 15's). Still to come: sound heard (it goes out on the audio pins), room on the 25F (98% now), Fast RAM on a board (done in the model and gateware; no room on the 25F), interlace on the display, the A600 as a model |
 | 4, 6 onward | | not started |
+
+## Round 16 (2026-12-09): more memory: 1.5 MB of slow RAM, a Fast RAM board
+
+- **Slow RAM to 1.5 MB** ($C00000 to $D7FFFF, `slow 512|1024|1536` in
+  CONFIG.TXT), in the model, the gateware (SDRAM bank 1) and the firmware.
+  The model's slow RAM folded $C80000-$CFFFFF onto $C00000 at 1.5 MB (its
+  size less one used as a mask); fixed.
+- **A 4 MB Zorro II Fast RAM board** with AutoConfig at $E80000
+  ([amiga.md](amiga.md#audio-settings-and-a-demo-round-14)), in the model
+  and the gateware: SDRAM bank 2 from 4 MB, reached through the ROM's two
+  slots a CCK (which now also write), so the 68000 never waits for chip
+  DMA there. In the model AROS configures it and moves its own data out of
+  chip RAM: Workbook's title "Chip: 1977k, Fast: 2954k" with `chip 2048`,
+  `slow 1536`, `fast 4096`.
+- **Checked**: the test ROM in lockstep at every CCK; AROS with 1.5 MB slow
+  and 4 MB Fast in lockstep, 900 frames, the same throughout; the same with
+  the SDRAM controller and the SDRAM's model (600 frames, 0 timing errors);
+  the board from power-on with `chip 2048`, `slow 1536`, `fast 4096` in
+  CONFIG.TXT (settings $DE).
+- **Not on the Lakritz**: with Fast RAM the build was 24,129 of 24,288
+  cells (99.3%) and would not route (both of nextpnr's routers, two seeds).
+  Fast RAM is a build option (`FAST`), off in the Lakritz's: 23,844 cells
+  without it, routed with seed 1 (slowly: about 1.4 million router
+  iterations), the master clock 30.7 MHz for the 28.36 needed. The 25F is
+  full; Fast RAM waits for the ML2 (45F), or for room made on the 25F.
 
 ## Round 15 (2026-12-09): the AROS Live CD, sound out, room on the 25F
 

@@ -12,7 +12,7 @@
 
 `default_nettype none
 
-module amiga_sys #(parameter HZ = 7093790, parameter [3:0] K0 = 4'd8, parameter [14:0] WAIT = 15'd11400) (
+module amiga_sys #(parameter HZ = 7093790, parameter [3:0] K0 = 4'd8, parameter [14:0] WAIT = 15'd11400, parameter FAST = 1) (
     input  wire        clk,             // the machine's (28.375 MHz)
     input  wire        mclk,            // twice clk, its rising edges on clk's
     input  wire        rst,
@@ -21,7 +21,8 @@ module amiga_sys #(parameter HZ = 7093790, parameter [3:0] K0 = 4'd8, parameter 
     output reg         phase_err,
     output reg         running,
     input  wire [20:0] chip_mask,
-    input  wire        slow_en,
+    input  wire [1:0]  slow_sz,
+    input  wire        fast_en,
     input  wire        ext_en,
     input  wire [19:0] rom_mask,
     input  wire        ide_en,
@@ -93,7 +94,7 @@ always @(posedge clk)
     if (rst || !mem_ready || hold) running <= 1'b0;
     else if (jpos == K0) running <= 1'b1;
 
-wire pb_req, pb_x, pb_we, pa_req, cqv, commit; wire [1:0] pb_be; wire [23:0] pb_a, pa_a; wire [15:0] pb_wd, pb_q, cq;
+wire pb_req, pb_x, pb_we, pa_req, pa_we, cqv, commit; wire [1:0] pb_be, pa_be; wire [23:0] pb_a, pa_a; wire [15:0] pb_wd, pb_q, cq, pa_wd;
 // the machine's commits must come at j = 0
 always @(posedge clk)
     if (rst) phase_err <= 1'b0;
@@ -104,19 +105,19 @@ always @(posedge clk) ctog <= ~ctog;
 amiga_mem #(.WAIT(WAIT)) mem (
     .mclk(mclk), .rst(rst), .ready(mem_ready), .jpos(jpos), .ctog(ctog),
     .pb_req(pb_req), .pb_x(pb_x), .pb_we(pb_we), .pb_be(pb_be), .pb_a(pb_a), .pb_wd(pb_wd), .pb_q(pb_q),
-    .pa_req(pa_req), .pa_a(pa_a), .cq(cq), .cqv(cqv),
+    .pa_req(pa_req), .pa_a(pa_a), .pa_we(pa_we), .pa_be(pa_be), .pa_wd(pa_wd), .cq(cq), .cqv(cqv),
     .i_req(i_req), .i_we(i_we), .i_be(i_be), .i_wa(i_wa), .i_wd(i_wd), .i_q(i_q), .i_done(i_done),
     .sd_cke(sd_cke), .sd_cs_n(sd_cs_n), .sd_ras_n(sd_ras_n), .sd_cas_n(sd_cas_n), .sd_we_n(sd_we_n),
     .sd_ba(sd_ba), .sd_a(sd_a), .sd_dm(sd_dm), .sd_dq_o(sd_dq_o), .sd_dq_oe(sd_dq_oe), .sd_dq_i(sd_dq_i)
 );
 
-amiga #(.HZ(HZ)) top (
-    .clk(clk), .rst(!running), .chip_mask(chip_mask), .slow_en(slow_en), .ext_en(ext_en), .rom_mask(rom_mask),
+amiga #(.HZ(HZ), .FAST(FAST)) top (
+    .clk(clk), .rst(!running), .chip_mask(chip_mask), .slow_sz(slow_sz), .fast_en(fast_en), .ext_en(ext_en), .rom_mask(rom_mask),
     .aud_l(aud_l), .aud_r(aud_r),
     .ide_en(ide_en), .io_req(io_req), .io_kind(io_kind), .io_pkt(io_pkt), .io_limit(io_limit),
     .io_bwe(io_bwe), .io_ba(io_ba), .io_bd(io_bd), .io_done(io_done), .io_res(io_res),
     .pb_req(pb_req), .pb_x(pb_x), .pb_we(pb_we), .pb_be(pb_be), .pb_a(pb_a), .pb_wd(pb_wd), .pb_q(pb_q),
-    .pa_req(pa_req), .pa_a(pa_a), .cq(cq), .cqv(cqv),
+    .pa_req(pa_req), .pa_a(pa_a), .pa_we(pa_we), .pa_be(pa_be), .pa_wd(pa_wd), .cq(cq), .cqv(cqv),
     .dk_req(dk_req), .dk_track(dk_track), .dk_rpos(dk_rpos), .dk_q(dk_q), .dk_present(dk_present), .dk_wprot(dk_wprot),
     .dk_we(dk_we), .dk_pos(dk_pos), .dk_wd(dk_wd), .dk_motor(dk_motor),
     .kb_push(kb_push), .kb_byte(kb_byte), .ms_v(ms_v), .ms_dx(ms_dx), .ms_dy(ms_dy), .ms_btn(ms_btn),

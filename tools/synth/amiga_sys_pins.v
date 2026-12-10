@@ -25,7 +25,7 @@ wire [7:0] dk_track; wire [12:0] dk_rpos, dk_pos; wire [15:0] dk_wd; wire [9:0] 
 
 amiga_sys sys (
     .clk(clk), .mclk(mclk), .rst(rst), .hold(sr[0]), .mem_ready(mem_ready), .phase_err(phase_err), .running(running),
-    .chip_mask(21'h07ffff), .slow_en(1'b1), .ext_en(sr[1]), .rom_mask(20'h3ffff),
+    .chip_mask(21'h07ffff), .slow_sz(sr[122:121]), .fast_en(sr[123]), .ext_en(sr[1]), .rom_mask(20'h3ffff),
     .ide_en(sr[90]), .io_req(io_req), .io_kind(io_kind), .io_pkt(io_pkt), .io_limit(io_limit),
     .io_bwe(sr[91]), .io_ba(sr[101:92]), .io_bd(sr[117:102]), .io_done(sr[118]), .io_res(sr[120:101]),
     .i_req(sr[2]), .i_we(sr[3]), .i_be(sr[5:4]), .i_wa(sr[29:6]), .i_wd(sr[45:30]), .i_q(i_q), .i_done(i_done),

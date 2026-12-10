@@ -203,7 +203,8 @@ static void clk1()
     if (trace_t >= 0 && (long long)B->t >= trace_t && (B->pa_req || (B->pb_req && B->pb_x)))
         printf("  t %llu: %s %06x %04x\n", (unsigned long long)B->t, B->pa_req ? "ROM" : B->pb_we ? "write" : "read", B->pa_req ? (unsigned)B->pa_a : (unsigned)B->pb_a,
                B->pa_req ? rd16(B->pa_a) : B->pb_we ? B->pb_wd : rd16(B->pb_a));
-    if (B->pa_req) { pa_word = rd16(B->pa_a); pa_left = pa_lat; B->cq = 0xdead; }
+    if (B->pa_req && B->pa_we) wr16(B->pa_a, B->pa_wd, B->pa_be);
+    else if (B->pa_req) { pa_word = rd16(B->pa_a); pa_left = pa_lat; B->cq = 0xdead; }
     if (B->pb_req) {
         uint32_t a = B->pb_a;
         if (B->pb_we) wr16(a, B->pb_wd, B->pb_be);
@@ -372,6 +373,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "-a") && i + 1 < argc) adf = argv[++i];
         else if (!strcmp(argv[i], "-c") && i + 1 < argc) cfg.chip_kb = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-w") && i + 1 < argc) cfg.slow_kb = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-f") && i + 1 < argc) cfg.fast_kb = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-n") && i + 1 < argc) frames = atol(argv[++i]);
         else if (!strcmp(argv[i], "-o") && i + 1 < argc) out = argv[++i];
         else if (!strcmp(argv[i], "-s") && i + 1 < argc) script = argv[++i];
@@ -420,7 +422,7 @@ int main(int argc, char **argv)
     if (getenv("AMIGA_VL_PALAT")) pa_lat = atoi(getenv("AMIGA_VL_PALAT"));
     Verilated::commandArgs(argc, argv);
     B = new Top;
-    B->chip_mask = cfg.chip_kb * 1024 - 1; B->slow_en = cfg.slow_kb != 0; B->ext_en = A.has_ext; B->rom_mask = A.rom_size - 1;
+    B->chip_mask = cfg.chip_kb * 1024 - 1; B->slow_sz = cfg.slow_kb / 512; B->fast_en = cfg.fast_kb != 0; B->ext_en = A.has_ext; B->rom_mask = A.rom_size - 1;
     B->dk_present = dB.present; B->dk_wprot = dB.wprot;
     B->ide_en = cfg.ide; B->io_bwe = 0; B->io_done = 0;
     B->rst = 1;

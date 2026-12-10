@@ -96,11 +96,12 @@ typedef struct {
     const char *rom;            /* a 256 KB image (at $FC0000, mirrored at $F80000) or 512 KB ($F80000) */
     const char *ext;            /* an extended ROM, 512 KB at $E00000 (AROS's aros-ext.bin); NULL: none */
     int chip_kb;                /* 512 (A500), 1024, 2048 */
-    int slow_kb;                /* 0 or 512 (the A500's trapdoor, at $C00000) */
+    int slow_kb;                /* 0, 512, 1024 or 1536 (the trapdoor's, at $C00000 up to $D7FFFF) */
     int ntsc;
     int ecs;                    /* 0: the OCS setting */
     int extcpu;
     int ide;                    /* the A600's Gayle IDE port, an ATAPI CD-ROM drive on it */
+    int fast_kb;                /* 0 or 4096: a Zorro II Fast RAM board (AutoConfig at $E80000) */
 } amiga_config_t;
 
 /* the picture: a whole PAL line in hires pixels (227 CCK x 4), every line of the frame */
@@ -180,6 +181,8 @@ typedef struct amiga {
     aud_t aud[4];
     int aud_out[4];             /* each channel's sample this CCK: the byte played times the volume */
     ide_t ide;
+    /* the Fast RAM board: AutoConfig until configured, then its memory at fast_base */
+    uint8_t *fast; uint32_t fast_base; int fast_cfg;    /* fast_cfg: 0 not yet, 1 configured, 2 shut up */
     /* sprites */
     struct { uint16_t pos, ctl, data, datb; int armed, state; uint32_t pt; } spr[8];
     /* the keyboard (CIA A's serial port) and the mouse */
